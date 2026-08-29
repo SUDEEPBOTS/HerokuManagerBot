@@ -1,0 +1,12 @@
+version: '3.8'
+
+services:
+  herokubot:
+    build: .
+    container_name: HerokuManagerBot
+    restart: always
+    env_file:
+      - .env
+    volumes:
+      - .:/app
+      - /app/venv
