@@ -19,15 +19,20 @@ import struct
 import base64
 import html
 import asyncio
+import re
 from pyrogram import Client, filters, types, errors
 from utils.keyboards import cbtn, ikb
 from utils.fonts import font, bq, format_multi_bq
 import config
 
 _ACTIVE_2FA_TASKS = {}
+_USER_2FA_STATE = {}
 
 def generate_totp(secret: str, digits: int = 6, interval: int = 30) -> tuple[str, int]:
-    clean_secret = secret.replace(" ", "").upper().strip()
+    clean_secret = re.sub(r'[^A-Za-z2-7]', '', secret).upper()
+    if not clean_secret:
+        raise ValueError("Secret key contains no valid Base32 characters (A-Z, 2-7).")
+
     missing_padding = len(clean_secret) % 8
     if missing_padding:
         clean_secret += "=" * (8 - missing_padding)
@@ -72,7 +77,7 @@ def build_2fa_card(secret: str) -> tuple[str, types.InlineKeyboardMarkup, str]:
         bq(f"💡 <i>{t_guide}</i>")
     )
 
-    clean_sec = secret.replace(" ", "")
+    clean_sec = re.sub(r'[^A-Za-z2-7]', '', secret).upper()
 
     buttons = [
         [
@@ -89,13 +94,9 @@ def build_2fa_card(secret: str) -> tuple[str, types.InlineKeyboardMarkup, str]:
 async def _auto_refresh_2fa_loop(client: Client, chat_id: int, message_id: int, secret: str):
     task_key = f"{chat_id}:{message_id}"
     try:
-        # Sleep until the exact 0th second when current 30s OTP expires!
-        # This makes only 1 single edit every 30 seconds — 100% FloodWait safe!
-        for _ in range(6):  # Runs for 3 full minutes (6 cycles of 30s)
+        for _ in range(6):
             now = int(time.time())
             sleep_duration = 30 - (now % 30)
-            
-            # Wait for exact cycle end
             await asyncio.sleep(sleep_duration + 0.2)
 
             if _ACTIVE_2FA_TASKS.get(task_key) != asyncio.current_task():
@@ -126,18 +127,21 @@ async def _auto_refresh_2fa_loop(client: Client, chat_id: int, message_id: int, 
 
 @Client.on_message(filters.command(["2fa", "totp", "otp"]) & filters.private)
 async def twofa_cmd(client: Client, message: types.Message):
+    user_id = message.from_user.id
+    _USER_2FA_STATE.pop(user_id, None)
+
     if len(message.command) < 2:
+        _USER_2FA_STATE[user_id] = True
         text = format_multi_bq(
             bq(f"<b>🔐 {font('2FA Live OTP Generator')}</b>"),
             bq(
-                f"👉 <b>{font('Usage:')}</b>\n"
-                f"<code>/2fa &lt;2fa_secret_key&gt;</code>\n\n"
-                f"<i>Example:</i>\n"
-                f"<code>/2fa JBSWY3DPEHPK3PXP</code>"
+                f"👉 <b>{font('Send your 2FA Secret Key directly in this chat now:')}</b>\n\n"
+                f"<i>Example:</i> <code>JBSWY3DPEHPK3PXP</code>\n"
+                f"<i>Or with command:</i> <code>/2fa JBSWY3DPEHPK3PXP</code>"
             ),
             bq(f"💡 <i>{font('Compatible with Google Authenticator, Heroku 2FA, GitHub, and Instagram.')}</i>")
         )
-        return await message.reply(text, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+        return await message.reply(text, reply_markup=ikb([[cbtn("Cancel", "dashboard_main", style="danger")]]), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
     secret = " ".join(message.command[1:]).strip()
     text, markup, otp = build_2fa_card(secret)
@@ -150,12 +154,15 @@ async def twofa_cmd(client: Client, message: types.Message):
 
 @Client.on_callback_query(filters.regex(r"^twofa_prompt$"))
 async def cb_twofa_prompt(client: Client, cq: types.CallbackQuery):
+    user_id = cq.from_user.id
+    _USER_2FA_STATE[user_id] = True
+
     text = format_multi_bq(
         bq(f"<b>🔐 {font('2FA Authenticator Generator')}</b>"),
         bq(
-            f"👉 <b>{font('Send command to generate live 6-digit OTP code:')}</b>\n"
-            f"<code>/2fa &lt;your_2fa_secret_key&gt;</code>\n\n"
-            f"<i>Example:</i> <code>/2fa JBSWY3DPEHPK3PXP</code>"
+            f"👉 <b>{font('Please send your 2FA Secret Key now in this chat:')}</b>\n\n"
+            f"<i>Example:</i> <code>JBSWY3DPEHPK3PXP</code>\n"
+            f"<i>Or use:</i> <code>/2fa &lt;secret&gt;</code>"
         ),
         bq(f"🔒 <i>{font('Generated instantly on-the-fly according to RFC 6238 TOTP standards with automatic 30s auto-rotation.')}</i>")
     )
@@ -164,6 +171,25 @@ async def cb_twofa_prompt(client: Client, cq: types.CallbackQuery):
         [cbtn("🏠 Main Dashboard", "dashboard_main", style="danger")]
     ]
     await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+
+@Client.on_message(filters.private & filters.text & ~filters.command(["start", "help", "apps", "settings", "admin", "broadcast", "2fa", "totp", "otp", "vars", "logs", "scale", "restart", "deploy"]))
+async def catch_raw_2fa_input(client: Client, message: types.Message):
+    user_id = message.from_user.id
+    text_content = message.text.strip()
+
+    # If user was in 2FA prompt mode OR sent a raw Base32 secret string (12 to 128 chars of A-Z, 2-7, spaces)
+    is_state_waiting = _USER_2FA_STATE.get(user_id, False)
+    clean_candidate = re.sub(r'[\s=-]', '', text_content).upper()
+    is_base32_like = bool(re.fullmatch(r'^[A-Z2-7]{12,128}$', clean_candidate))
+
+    if is_state_waiting or is_base32_like:
+        _USER_2FA_STATE.pop(user_id, None)
+        text, markup, otp = build_2fa_card(text_content)
+        sent_msg = await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+        if otp:
+            task_key = f"{sent_msg.chat.id}:{sent_msg.id}"
+            task = asyncio.create_task(_auto_refresh_2fa_loop(client, sent_msg.chat.id, sent_msg.id, text_content))
+            _ACTIVE_2FA_TASKS[task_key] = task
 
 @Client.on_callback_query(filters.regex(r"^twofa_ref:(.+)$"))
 async def cb_twofa_refresh(client: Client, cq: types.CallbackQuery):

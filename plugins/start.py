@@ -204,20 +204,12 @@ def build_help_page(page_idx: int) -> tuple[str, types.InlineKeyboardMarkup]:
 
     t_header = font("Heroku Bot Help & Command Center")
     t_title = font(page_data["title"])
-    t_page = font(f"Category {current_page} of {total_pages}")
 
     text = format_multi_bq(
         bq(f"<b>❓ {t_header}</b>"),
-        bq(f"{page_data['icon']} <b>{t_title}</b> ({t_page})\n\n" + page_data["content"], expandable=True),
-        bq(f"💡 <i>{font('Use Next and Prev buttons below to navigate all 7 command categories:')}</i>")
+        bq(f"{page_data['icon']} <b>{t_title}</b>\n\n" + page_data["content"], expandable=True),
+        bq(f"💡 <i>{font('Select any category button below to switch commands:')}</i>")
     )
-
-    nav_row = []
-    if current_page > 1:
-        nav_row.append(cbtn(f"⬅️ {font('Prev')}", f"help_page:{current_page - 1}", style="primary", raw_text=True))
-    nav_row.append(cbtn(f"📄 {current_page}/{total_pages}", f"help_page:{current_page}", style="default", raw_text=True))
-    if current_page < total_pages:
-        nav_row.append(cbtn(f"{font('Next')} ➡️", f"help_page:{current_page + 1}", style="primary", raw_text=True))
 
     cat_row1 = [
         cbtn(f"📱 {font('Apps')}", "help_page:1", style="success" if current_page==1 else "primary", raw_text=True),
@@ -234,7 +226,6 @@ def build_help_page(page_idx: int) -> tuple[str, types.InlineKeyboardMarkup]:
     ]
 
     buttons = [
-        nav_row,
         cat_row1,
         cat_row2,
         cat_row3,
