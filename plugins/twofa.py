@@ -125,7 +125,7 @@ async def _auto_refresh_2fa_loop(client: Client, chat_id: int, message_id: int, 
     finally:
         _ACTIVE_2FA_TASKS.pop(task_key, None)
 
-@Client.on_message(filters.command(["2fa", "totp", "otp"]) & filters.private)
+@Client.on_message(filters.command(["2fa", "totp", "otp"]) & filters.private, group=-1)
 async def twofa_cmd(client: Client, message: types.Message):
     user_id = message.from_user.id
     _USER_2FA_STATE.pop(user_id, None)
@@ -152,7 +152,7 @@ async def twofa_cmd(client: Client, message: types.Message):
         task = asyncio.create_task(_auto_refresh_2fa_loop(client, sent_msg.chat.id, sent_msg.id, secret))
         _ACTIVE_2FA_TASKS[task_key] = task
 
-@Client.on_callback_query(filters.regex(r"^twofa_prompt$"))
+@Client.on_callback_query(filters.regex(r"^twofa_prompt$"), group=-1)
 async def cb_twofa_prompt(client: Client, cq: types.CallbackQuery):
     user_id = cq.from_user.id
     _USER_2FA_STATE[user_id] = True
@@ -172,12 +172,11 @@ async def cb_twofa_prompt(client: Client, cq: types.CallbackQuery):
     ]
     await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
-@Client.on_message(filters.private & filters.text & ~filters.command(["start", "help", "apps", "settings", "admin", "broadcast", "2fa", "totp", "otp", "vars", "logs", "scale", "restart", "deploy"]))
+@Client.on_message(filters.private & filters.text & ~filters.command(["start", "help", "apps", "settings", "admin", "broadcast", "2fa", "totp", "otp", "vars", "logs", "scale", "restart", "deploy"]), group=-1)
 async def catch_raw_2fa_input(client: Client, message: types.Message):
     user_id = message.from_user.id
     text_content = message.text.strip()
 
-    # If user was in 2FA prompt mode OR sent a raw Base32 secret string (12 to 128 chars of A-Z, 2-7, spaces)
     is_state_waiting = _USER_2FA_STATE.get(user_id, False)
     clean_candidate = re.sub(r'[\s=-]', '', text_content).upper()
     is_base32_like = bool(re.fullmatch(r'^[A-Z2-7]{12,128}$', clean_candidate))
@@ -190,8 +189,11 @@ async def catch_raw_2fa_input(client: Client, message: types.Message):
             task_key = f"{sent_msg.chat.id}:{sent_msg.id}"
             task = asyncio.create_task(_auto_refresh_2fa_loop(client, sent_msg.chat.id, sent_msg.id, text_content))
             _ACTIVE_2FA_TASKS[task_key] = task
+        return
 
-@Client.on_callback_query(filters.regex(r"^twofa_ref:(.+)$"))
+    message.continue_propagation()
+
+@Client.on_callback_query(filters.regex(r"^twofa_ref:(.+)$"), group=-1)
 async def cb_twofa_refresh(client: Client, cq: types.CallbackQuery):
     secret = cq.matches[0].group(1)
     text, markup, otp = build_2fa_card(secret)

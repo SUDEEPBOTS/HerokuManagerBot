@@ -15,8 +15,11 @@
 import html
 from pyrogram import Client, filters, types
 from mongo.accounts import (
-    add_account, get_all_accounts, set_active_account,
-    delete_account, get_active_account
+    get_all_accounts,
+    get_active_account,
+    set_active_account,
+    delete_account,
+    add_account
 )
 from utils.heroku_api import HerokuAPI
 from utils.keyboards import cbtn, ikb
@@ -27,188 +30,227 @@ _USER_ADDACC_STATE = {}
 
 async def build_accounts_menu(user_id: int) -> tuple[str, types.InlineKeyboardMarkup]:
     accounts = await get_all_accounts(user_id)
-    active_key, active_name, active_email = await get_active_account(user_id)
-
-    lines = []
-    buttons = []
-
-    if accounts:
-        for acc in accounts:
-            name = acc.get("account_name", "Account")
-            email = acc.get("email") or "No Email Verified"
-            is_active = acc.get("is_active", False) or (name == active_name)
-            badge = f"🟢 <b>{font('ACTIVE')}</b>" if is_active else "⚪"
-            lines.append(f"• {badge} <b>{html.escape(name)}</b> — <code>{html.escape(email)}</code>")
-
-            if not is_active:
-                buttons.append([
-                    cbtn(f"Switch to {name}", f"acc_switch:{name}", style="primary"),
-                    cbtn("🗑️", f"acc_del_confirm:{name}", style="danger")
-                ])
-    else:
-        lines.append(f"<i>{font('No Heroku accounts linked yet.')}</i>")
+    _, active_name, _ = await get_active_account(user_id)
 
     t_title = font("Heroku Accounts Manager")
-    t_linked = font(f"Linked Accounts ({len(accounts)}):")
-    t_add = font("To link a new account, use:")
+    t_tot = font("Linked Accounts:")
+    t_act = font("Active Account:")
+    t_help = font("Tap an account button below to switch, inspect quota, or remove it:")
 
-    text = format_multi_bq(
-        bq(f"<b>{config.P_KEY} {t_title}</b>"),
-        bq(f"🔑 <b>{t_linked}</b>\n" + "\n".join(lines)),
-        bq(
-            f"💡 <i>{t_add}</i>\n"
-            f"<code>/addacc &lt;AccountName&gt; &lt;API_KEY&gt;</code>\n\n"
-            f"<i>Example:</i> <code>/addacc Primary HRKU-12345678-abcd</code>"
+    if not accounts:
+        text = format_multi_bq(
+            bq(f"<b>🔑 {t_title}</b>"),
+            bq(f"⚠️ <i>{font('No Heroku accounts linked yet!')}</i>\n\n👉 <i>{font('Tap the button below to add your first Heroku API Key:')}</i>")
         )
-    )
-
-    buttons.append([
-        cbtn("Add Account Wizard", "account_add_wizard", style="success"),
-        cbtn("Quota & Hours", "account_quota", style="primary")
-    ])
-    buttons.append([cbtn("Back to Dashboard", "dashboard_main", style="danger")])
-
-    return text, ikb(buttons)
-
-async def build_quota_view(user_id: int) -> tuple[str, types.InlineKeyboardMarkup]:
-    api_key, acc_name, _ = await get_active_account(user_id)
-    if not api_key:
-        text = format_multi_bq(bq(f"<b>{config.P_CROSS} {font('No Active Account Linked!')}</b>"))
-        return text, ikb([[cbtn("Back", "accounts_menu", style="danger")]])
-
-    client_api = HerokuAPI(api_key)
-    ok_acc, acc_info = await client_api.get_account()
-    ok_quota, quota_data = await client_api.get_account_quota()
-
-    name = acc_info.get("name", "Developer") if ok_acc else "Unknown"
-    email = acc_info.get("email", "unknown@heroku.com") if ok_acc else "Unknown"
-    verified = f"✅ <b>{font('Verified Account')}</b>" if (ok_acc and acc_info.get("verified")) else f"❌ <b>{font('Unverified')}</b>"
-
-    quota_lines = []
-    if ok_quota and isinstance(quota_data, dict):
-        account_quota_sec = quota_data.get("account_quota", 0)
-        quota_used_sec = quota_data.get("quota_used", 0)
-
-        total_hours = round(account_quota_sec / 3600, 1) if account_quota_sec else 1000.0
-        used_hours = round(quota_used_sec / 3600, 1) if quota_used_sec else 0.0
-        remaining_hours = max(0.0, round(total_hours - used_hours, 1))
-
-        pct_used = min(100.0, round((used_hours / total_hours) * 100, 1)) if total_hours > 0 else 0.0
-        progress_blocks = int(pct_used / 10)
-        progress_bar = "🟩" * (10 - progress_blocks) + "🟥" * progress_blocks
-
-        quota_lines = [
-            f"⏳ <b>{font('Total Quota:')}</b> <code>{total_hours} Hours</code>",
-            f"⚡ <b>{font('Used Hours:')}</b> <code>{used_hours} Hours</code> ({pct_used}%)",
-            f"🔋 <b>{font('Remaining:')}</b> <code>{remaining_hours} Hours</code>",
-            f"📊 <b>Usage:</b> [{progress_bar}]"
+        buttons = [
+            [cbtn("➕ Add Heroku Account", "account_add_wizard", style="success")],
+            [cbtn("🔙 Back to Settings", "settings_main", style="primary")]
         ]
-    else:
-        quota_lines = [
-            f"🔋 <b>{font('Eco / Basic Quota:')}</b> <code>1,000 Hours/Month</code>",
-            f"📅 <b>{font('Reset Date:')}</b> 1st of every month at 00:00 UTC"
-        ]
-
-    t_title = font("Heroku Account Quota & Info")
-    t_name = font("Name:")
-    t_email = font("Email:")
-    t_status = font("Status:")
-    t_acc = font("Active Account:")
-
-    text = format_multi_bq(
-        bq(f"<b>{config.P_HEROKU} {t_title}</b>"),
-        bq(
-            f"👤 <b>{t_name}</b> <code>{name}</code>\n"
-            f"📧 <b>{t_email}</b> <code>{email}</code>\n"
-            f"🛡️ <b>{t_status}</b> {verified}\n"
-            f"🔑 <b>{t_acc}</b> <code>{acc_name}</code>"
-        ),
-        bq("\n".join(quota_lines)),
-        bq(f"💡 <i>{font('Dyno hours auto-refresh on the 1st of every month!')}</i>")
-    )
-
-    buttons = [
-        [cbtn("View Apps List", "apps_list:1", style="primary")],
-        [
-            cbtn("Refresh", "account_quota", style="primary"),
-            cbtn("Back to Accounts", "accounts_menu", style="danger")
-        ]
-    ]
-    return text, ikb(buttons)
-
-@Client.on_callback_query(filters.regex(r"^(account_add_wizard|account_add_prompt)$"))
-async def cb_account_add_wizard(client: Client, cq: types.CallbackQuery):
-    user_id = cq.from_user.id
-    _USER_ADDACC_STATE[user_id] = True
-
-    t_title = font("Add Heroku Account Wizard")
-    t_guide = (
-        f"<b>1.</b> Go to <a href='https://dashboard.heroku.com/account'>Heroku Account Settings</a>\n"
-        f"<b>2.</b> Scroll down to <b>API Key</b> and click <b>Reveal</b>\n"
-        f"<b>3.</b> Copy your API Key and send it here!"
-    )
-    t_syntax = (
-        f"👉 <b>{font('Send your API key in this format:')}</b>\n"
-        f"<code>/addacc Primary HRKU-your-api-key-here</code>\n\n"
-        f"<i>{font('Or simply send / paste your API Key directly as a message now!')}</i>"
-    )
+        return text, ikb(buttons)
 
     text = format_multi_bq(
         bq(f"<b>🔑 {t_title}</b>"),
-        bq(t_guide),
-        bq(t_syntax)
+        bq(
+            f"📊 <b>{t_tot}</b> <code>{len(accounts)}</code>\n"
+            f"🟢 <b>{t_act}</b> <code>{active_name}</code>"
+        ),
+        bq(f"👇 <i>{t_help}</i>")
     )
+
+    rows = []
+    for acc in accounts:
+        name = acc.get("account_name", "Account")
+        is_active = (name == active_name)
+        badge = "🟢 " if is_active else "⚪ "
+        style = "success" if is_active else "primary"
+        rows.append([
+            cbtn(f"{badge}{name}", f"account_view:{name}", style=style, raw_text=True)
+        ])
+
+    rows.append([
+        cbtn("➕ Add Another Account", "account_add_wizard", style="success"),
+        cbtn("🔙 Back to Settings", "settings_main", style="default")
+    ])
+    return text, ikb(rows)
+
+async def build_single_account_card(user_id: int, acc_name: str) -> tuple[str, types.InlineKeyboardMarkup]:
+    accounts = await get_all_accounts(user_id)
+    target = next((a for a in accounts if a.get("account_name") == acc_name), None)
+
+    if not target:
+        return format_multi_bq(bq(f"<b>{config.P_CROSS} {font('Account Not Found!')}</b>")), ikb([[cbtn("Back", "accounts_menu", style="danger")]])
+
+    api_key = target.get("api_key", "")
+    email = target.get("email", "Unknown")
+    is_active = target.get("is_active", False)
+
+    masked_key = f"{api_key[:6]}...{api_key[-4:]}" if len(api_key) > 10 else "******"
+
+    t_title = font(f"Account: {acc_name}")
+    t_status = font("Status:")
+    t_email = font("Email:")
+    t_key = font("API Key:")
+
+    status_str = "🟢 ACTIVE (Selected)" if is_active else "⚪ Inactive"
+
+    text = format_multi_bq(
+        bq(f"<b>🔑 {t_title}</b>"),
+        bq(
+            f"⚡ <b>{t_status}</b> <code>{status_str}</code>\n"
+            f"📧 <b>{t_email}</b> <code>{email}</code>\n"
+            f"🔒 <b>{t_key}</b> <code>{masked_key}</code>"
+        )
+    )
+
+    buttons = []
+    if not is_active:
+        buttons.append([cbtn("⚡ Set as Active Account", f"account_switch:{acc_name}", style="success")])
+
+    buttons.append([
+        cbtn("📊 Check Quota", f"account_quota_view:{acc_name}", style="primary"),
+        cbtn("🗑️ Delete Account", f"account_del_confirm:{acc_name}", style="danger")
+    ])
+    buttons.append([cbtn("🔙 Back to Accounts List", "accounts_menu", style="default")])
+    return text, ikb(buttons)
+
+async def build_quota_card(user_id: int, acc_name: str = None) -> tuple[str, types.InlineKeyboardMarkup]:
+    if acc_name:
+        accounts = await get_all_accounts(user_id)
+        target = next((a for a in accounts if a.get("account_name") == acc_name), None)
+        api_key = target.get("api_key", "") if target else ""
+        name = acc_name
+    else:
+        api_key, name, _ = await get_active_account(user_id)
+
+    if not api_key:
+        return format_multi_bq(bq(f"<b>{config.P_CROSS} {font('No Active Account Connected!')}</b>")), ikb([[cbtn("Add Account", "account_add_wizard", style="success")]])
+
+    client_api = HerokuAPI(api_key)
+    ok, quota_data = await client_api.get_account_quota()
+
+    if not ok:
+        err_msg = str(quota_data)
+        return format_multi_bq(
+            bq(f"<b>{config.P_CROSS} {font('Failed to Fetch Quota')}</b>"),
+            bq(f"⚠️ <b>Error:</b> <code>{html.escape(err_msg)}</code>")
+        ), ikb([[cbtn("Back", "accounts_menu", style="danger")]])
+
+    total_seconds = quota_data.get("account_quota", 0)
+    used_seconds = quota_data.get("quota_used", 0)
+    remaining_seconds = max(0, total_seconds - used_seconds)
+
+    total_hours = round(total_seconds / 3600, 1)
+    used_hours = round(used_seconds / 3600, 1)
+    rem_hours = round(remaining_seconds / 3600, 1)
+
+    pct_used = round((used_seconds / total_seconds * 100), 1) if total_seconds > 0 else 0
+    pct_rem = round(100 - pct_used, 1)
+
+    bar_len = 10
+    filled = int(round(bar_len * (pct_used / 100)))
+    progress_bar = "🟥" * filled + "🟩" * (bar_len - filled)
+
+    t_title = font(f"Dyno Hours Quota: {name}")
+    t_rem = font("Remaining Hours:")
+    t_used = font("Used Hours:")
+    t_tot = font("Total Monthly Quota:")
+    t_pct = font("Dyno Consumption:")
+
+    text = format_multi_bq(
+        bq(f"<b>📊 {t_title}</b>"),
+        bq(
+            f"🟢 <b>{t_rem}</b> <code>{rem_hours}h ({pct_rem}%)</code>\n"
+            f"🔴 <b>{t_used}</b> <code>{used_hours}h ({pct_used}%)</code>\n"
+            f"⚡ <b>{t_tot}</b> <code>{total_hours}h</code>\n"
+            f"📈 <b>{t_pct}</b>\n{progress_bar}"
+        ),
+        bq(f"💡 <i>{font('Heroku Eco / Basic dyno pools reset on the 1st of every month.')}</i>")
+    )
+
     buttons = [
-        [cbtn("Open Heroku Settings", url="https://dashboard.heroku.com/account", style="primary")],
-        [cbtn("Cancel / Go Back", "accounts_menu", style="danger")]
+        [cbtn("🔄 Refresh Quota", f"account_quota_view:{name}", style="primary")],
+        [cbtn("🔙 Back to Accounts", "accounts_menu", style="default")]
     ]
-    await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    return text, ikb(buttons)
 
 @Client.on_callback_query(filters.regex(r"^accounts_menu$"))
 async def cb_accounts_menu(client: Client, cq: types.CallbackQuery):
     user_id = cq.from_user.id
-    _USER_ADDACC_STATE.pop(user_id, None)
     text, markup = await build_accounts_menu(user_id)
-    await cq.message.edit_text(text, reply_markup=markup)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
-@Client.on_callback_query(filters.regex(r"^account_quota$"))
-async def cb_account_quota(client: Client, cq: types.CallbackQuery):
+@Client.on_callback_query(filters.regex(r"^account_view:(.+)$"))
+async def cb_account_view(client: Client, cq: types.CallbackQuery):
     user_id = cq.from_user.id
-    await cq.answer("📊 Fetching live account quota...")
-    text, markup = await build_quota_view(user_id)
-    await cq.message.edit_text(text, reply_markup=markup)
+    acc_name = cq.matches[0].group(1)
+    text, markup = await build_single_account_card(user_id, acc_name)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
-@Client.on_callback_query(filters.regex(r"^acc_switch:(.+)$"))
-async def cb_acc_switch(client: Client, cq: types.CallbackQuery):
+@Client.on_callback_query(filters.regex(r"^account_switch:(.+)$"))
+async def cb_account_switch(client: Client, cq: types.CallbackQuery):
     user_id = cq.from_user.id
     acc_name = cq.matches[0].group(1)
     await set_active_account(user_id, acc_name)
-    await cq.answer(f"✅ Switched active account to: {acc_name}!", show_alert=True)
-    text, markup = await build_accounts_menu(user_id)
-    await cq.message.edit_text(text, reply_markup=markup)
+    await cq.answer(f"✅ Switched active account to: {acc_name}", show_alert=True)
+    text, markup = await build_single_account_card(user_id, acc_name)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
-@Client.on_callback_query(filters.regex(r"^acc_del_confirm:(.+)$"))
-async def cb_acc_del_confirm(client: Client, cq: types.CallbackQuery):
-    user_id = cq.from_user.id
+@Client.on_callback_query(filters.regex(r"^account_del_confirm:(.+)$"))
+async def cb_account_del_confirm(client: Client, cq: types.CallbackQuery):
     acc_name = cq.matches[0].group(1)
     text = format_multi_bq(
         bq(f"<b>{config.P_WARN} {font('Confirm Account Removal')}</b>"),
-        bq(f"⚠️ {font('Are you sure you want to unlink Heroku Account:')} <code>{acc_name}</code>?")
+        bq(f"⚠️ {font('Are you sure you want to unlink account:')} <code>{acc_name}</code>?\n\n<i>{font('This will remove the API key from the bot database.')}</i>")
     )
     buttons = [
-        [cbtn("Yes, Unlink Account", f"acc_del_execute:{acc_name}", style="danger")],
-        [cbtn("Cancel", "accounts_menu", style="success")]
+        [cbtn("Yes, Delete Account", f"account_del_execute:{acc_name}", style="danger")],
+        [cbtn("Cancel", f"account_view:{acc_name}", style="success")]
     ]
-    await cq.message.edit_text(text, reply_markup=ikb(buttons))
+    await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
-@Client.on_callback_query(filters.regex(r"^acc_del_execute:(.+)$"))
-async def cb_acc_del_execute(client: Client, cq: types.CallbackQuery):
+@Client.on_callback_query(filters.regex(r"^account_del_execute:(.+)$"))
+async def cb_account_del_execute(client: Client, cq: types.CallbackQuery):
     user_id = cq.from_user.id
     acc_name = cq.matches[0].group(1)
     await delete_account(user_id, acc_name)
-    await cq.answer(f"✅ Account {acc_name} unlinked!", show_alert=True)
+    await cq.answer(f"🗑️ Account '{acc_name}' removed!", show_alert=True)
     text, markup = await build_accounts_menu(user_id)
-    await cq.message.edit_text(text, reply_markup=markup)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+
+@Client.on_callback_query(filters.regex(r"^account_quota$"))
+async def cb_account_quota_default(client: Client, cq: types.CallbackQuery):
+    user_id = cq.from_user.id
+    text, markup = await build_quota_card(user_id)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+
+@Client.on_callback_query(filters.regex(r"^account_quota_view:(.+)$"))
+async def cb_account_quota_view(client: Client, cq: types.CallbackQuery):
+    user_id = cq.from_user.id
+    acc_name = cq.matches[0].group(1)
+    text, markup = await build_quota_card(user_id, acc_name)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+
+@Client.on_callback_query(filters.regex(r"^account_add_wizard$"))
+async def cb_account_add_wizard(client: Client, cq: types.CallbackQuery):
+    user_id = cq.from_user.id
+    _USER_ADDACC_STATE[user_id] = True
+
+    text = format_multi_bq(
+        bq(f"<b>🔑 {font('Add Heroku API Key')}</b>"),
+        bq(
+            f"👉 <b>{font('Step 1:')}</b> Get your API key from:\n"
+            f"<a href='https://dashboard.heroku.com/account'>https://dashboard.heroku.com/account</a>\n\n"
+            f"👉 <b>{font('Step 2:')}</b> Send your API Key in this format:\n"
+            f"<code>&lt;Account_Name&gt; &lt;API_KEY&gt;</code>\n\n"
+            f"<i>Example:</i>\n"
+            f"<code>MainAccount HRKU-403487f3-xxxx-xxxx-xxxx-xxxx</code>"
+        ),
+        bq(f"🔒 <i>{font('Your key is encrypted in memory and stored securely in MongoDB Atlas.')}</i>")
+    )
+    buttons = [
+        [cbtn("Cancel", "accounts_menu", style="danger")]
+    ]
+    await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_message(filters.command("addacc") & filters.private)
 async def addacc_cmd(client: Client, message: types.Message):
@@ -217,10 +259,7 @@ async def addacc_cmd(client: Client, message: types.Message):
         return await message.reply(
             format_multi_bq(
                 bq(f"<b>{config.P_WARN} {font('Invalid Syntax!')}</b>"),
-                bq(
-                    "<i>Usage:</i> <code>/addacc &lt;AccountName&gt; &lt;API_KEY&gt;</code>\n"
-                    "<i>Example:</i> <code>/addacc Primary HRKU-12345678-abcd-ef01</code>"
-                )
+                bq("<i>Usage:</i> <code>/addacc &lt;AccountName&gt; &lt;API_KEY&gt;</code>\n<i>Example:</i> <code>/addacc MyAccount HRKU-xxxx...</code>")
             )
         )
 
@@ -228,12 +267,12 @@ async def addacc_cmd(client: Client, message: types.Message):
     api_key = message.command[2].strip()
     await process_and_add_key(message, user_id, acc_name, api_key)
 
-@Client.on_message(filters.text & filters.private & ~filters.command(["start", "help", "apps", "app", "logs", "vars", "setvar", "delvar", "restart", "scale", "quota", "accounts", "deploy", "buildpacks", "addons", "ping", "sudo"]))
+@Client.on_message(filters.text & filters.private & ~filters.command(["start", "help", "apps", "app", "logs", "vars", "setvar", "delvar", "restart", "scale", "quota", "accounts", "deploy", "buildpacks", "addons", "ping", "sudo", "2fa", "totp", "otp"]))
 async def addacc_wizard_text_handler(client: Client, message: types.Message):
     user_id = message.from_user.id
     raw_text = message.text.strip()
 
-    if _USER_ADDACC_STATE.get(user_id) or raw_text.startswith("HRKU-") or len(raw_text) == 36 and "-" in raw_text:
+    if _USER_ADDACC_STATE.get(user_id) or raw_text.startswith("HRKU-") or (len(raw_text) == 36 and "-" in raw_text):
         _USER_ADDACC_STATE.pop(user_id, None)
         parts = raw_text.split()
         if len(parts) == 1:
@@ -243,7 +282,9 @@ async def addacc_wizard_text_handler(client: Client, message: types.Message):
             acc_name = parts[0]
             api_key = parts[1]
 
-        await process_and_add_key(message, user_id, acc_name, api_key)
+        return await process_and_add_key(message, user_id, acc_name, api_key)
+
+    message.continue_propagation()
 
 async def process_and_add_key(message: types.Message, user_id: int, acc_name: str, api_key: str):
     status_msg = await message.reply(format_multi_bq(bq(f"⚡ <i>{font('Verifying API Key with Heroku API...')}</i>")))
@@ -280,10 +321,10 @@ async def process_and_add_key(message: types.Message, user_id: int, acc_name: st
 async def accounts_cmd(client: Client, message: types.Message):
     user_id = message.from_user.id
     text, markup = await build_accounts_menu(user_id)
-    await message.reply(text, reply_markup=markup)
+    await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_message(filters.command("quota") & filters.private)
 async def quota_cmd(client: Client, message: types.Message):
     user_id = message.from_user.id
-    text, markup = await build_quota_view(user_id)
-    await message.reply(text, reply_markup=markup)
+    text, markup = await build_quota_card(user_id)
+    await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
