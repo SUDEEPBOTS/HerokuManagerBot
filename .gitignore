@@ -1,0 +1,11 @@
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.session
+*.session-journal
+.env
+scratch/
+.system_generated/
+*.log
