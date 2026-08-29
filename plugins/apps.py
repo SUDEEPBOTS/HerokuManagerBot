@@ -276,8 +276,14 @@ async def createapp_cmd(client: Client, message: types.Message):
                 )
             ),
             reply_markup=ikb([
-                [cbtn("Open Control Center", f"app_view:{app_name}", style="success")],
-                [cbtn("View Apps List", "apps_list:1", style="primary")]
+                [
+                    cbtn(f"🐙 {font('GitHub Repositories')}", f"deploy_gh_page:1:{app_name}", style="success", raw_text=True),
+                    cbtn(f"🔗 {font('Custom Repo URL')}", f"deploy_custom_url:{app_name}", style="primary", raw_text=True)
+                ],
+                [
+                    cbtn(f"📱 {font('Open Control Center')}", f"app_view:{app_name}", style="primary", raw_text=True),
+                    cbtn(f"🔙 {font('Apps List')}", "apps_list:1", style="default", raw_text=True)
+                ]
             ])
         )
     else:

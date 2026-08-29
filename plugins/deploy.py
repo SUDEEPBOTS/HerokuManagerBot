@@ -16,7 +16,8 @@ import html
 import uuid
 import asyncio
 import aiohttp
-from pyrogram import Client, filters, types
+import math
+from pyrogram import Client, filters, types, errors
 from mongo.accounts import get_active_account
 from utils.heroku_api import HerokuAPI
 from utils.keyboards import cbtn, ikb
@@ -27,75 +28,172 @@ import config
 _DEPLOY_SESSIONS = {}
 _USER_DEPLOY_STEP = {}
 
-POPULAR_TEMPLATES = [
+GITHUB_CATALOGUE = [
     {
-        "title": "AnonXMusic (Kurigram Music Bot)",
+        "title": "Yukki Music Bot",
         "repo": "https://github.com/TeamYukki/YukkiMusicBot",
         "desc": "High-performance Telegram Voice Chat music streaming engine.",
-        "icon": "🎵"
+        "icon": "🎵",
+        "branch": "master"
     },
     {
-        "title": "Telegram String Session Generator",
+        "title": "AnonX Music Bot",
+        "repo": "https://github.com/AnonymousX1025/AnonXMusic",
+        "desc": "Feature-rich Telegram VC group music streaming robot.",
+        "icon": "🎧",
+        "branch": "master"
+    },
+    {
+        "title": "String Session Generator",
         "repo": "https://github.com/TeamYukki/YukkiSessionGenerator",
         "desc": "Web & bot based Pyrogram & Telethon string generator.",
-        "icon": "🔑"
+        "icon": "🔑",
+        "branch": "main"
     },
     {
         "title": "File Store Sharing Robot",
         "repo": "https://github.com/CodeXBotz/File-Sharing-Bot",
         "desc": "Auto-filter and persistent media file storing bot.",
-        "icon": "📁"
+        "icon": "📁",
+        "branch": "main"
     },
     {
         "title": "Telegram Userbot (Pyrogram)",
         "repo": "https://github.com/UsergeTeam/Userge",
         "desc": "Pluggable telegram userbot with 150+ modules.",
-        "icon": "⚡"
+        "icon": "⚡",
+        "branch": "master"
+    },
+    {
+        "title": "Auto Filter Movie Bot",
+        "repo": "https://github.com/EvaMariaTG/EvaMaria",
+        "desc": "Channel search and auto-reply inline filter engine.",
+        "icon": "🎬",
+        "branch": "master"
+    },
+    {
+        "title": "Video Stream & Call Bot",
+        "repo": "https://github.com/TeamYukki/YukkiVideoStream",
+        "desc": "Live video calling & media streaming into group VCs.",
+        "icon": "📹",
+        "branch": "master"
+    },
+    {
+        "title": "ChatGPT Telegram Robot",
+        "repo": "https://github.com/yokonsan/chatgpt-telegram-bot",
+        "desc": "OpenAI ChatGPT and DALL-E image generating assistant.",
+        "icon": "🤖",
+        "branch": "main"
+    },
+    {
+        "title": "Group Management Robot",
+        "repo": "https://github.com/PaulSonOfLars/tgbot",
+        "desc": "Supergroup administration, antispam, and filters bot.",
+        "icon": "🛡️",
+        "branch": "master"
+    },
+    {
+        "title": "URL File Uploader Robot",
+        "repo": "https://github.com/SpEcHiDe/AnyDLBot",
+        "desc": "Direct HTTP URL to Telegram document downloader.",
+        "icon": "📥",
+        "branch": "master"
+    },
+    {
+        "title": "Telegram File Stream Web",
+        "repo": "https://github.com/TG-FileStreamBot/FileStreamBot",
+        "desc": "Instant web download links for telegram files.",
+        "icon": "🌐",
+        "branch": "main"
+    },
+    {
+        "title": "Telegraph Image Uploader",
+        "repo": "https://github.com/Sandeep1702/Telegram-Telegraph-Uploader",
+        "desc": "Photo to telegra.ph permanent web link converter.",
+        "icon": "🖼️",
+        "branch": "main"
     }
 ]
 
-async def build_quick_deploy_menu(user_id: int) -> tuple[str, types.InlineKeyboardMarkup]:
-    t_title = font("Heroku Quick 1-Click Deployer")
-    t_desc = font("Deploy any GitHub repository directly to your Heroku account with auto app creation, buildpacks, and dyno startup:")
+def build_github_repos_page(page: int = 1, target_app: str = "") -> tuple[str, types.InlineKeyboardMarkup]:
+    per_page = 4
+    total_items = len(GITHUB_CATALOGUE)
+    total_pages = max(1, math.ceil(total_items / per_page))
+    cur_page = max(1, min(page, total_pages))
+
+    start_idx = (cur_page - 1) * per_page
+    page_items = GITHUB_CATALOGUE[start_idx:start_idx + per_page]
+
+    t_title = font("GitHub Repositories Catalogue")
+    t_desc = font("Select any pre-configured GitHub repository below to deploy directly to Heroku with 1 click:")
+
+    app_banner = f"\n📱 <b>{font('Target App:')}</b> <code>{target_app}</code>" if target_app else ""
 
     text = format_multi_bq(
-        bq(f"<b>🚀 {t_title}</b>"),
+        bq(f"<b>🐙 {t_title}</b>{app_banner}"),
         bq(f"💡 <i>{t_desc}</i>"),
-        bq(f"👉 <i>{font('Select a popular template below, or deploy a custom GitHub URL:')}</i>")
+        bq(f"👉 <i>{font('Page')} {cur_page}/{total_pages} — {font('Tap a repository to choose branch & deploy:')}</i>")
     )
 
     rows = []
-    for idx, tmpl in enumerate(POPULAR_TEMPLATES):
+    for idx_offset, item in enumerate(page_items):
+        actual_idx = start_idx + idx_offset
+        cb_data = f"deploy_repo_pick:{actual_idx}:{target_app}" if target_app else f"deploy_repo_pick:{actual_idx}"
         rows.append([
-            cbtn(f"{tmpl['icon']} {tmpl['title'][:22]}", f"deploy_tmpl:{idx}", style="primary", raw_text=True)
+            cbtn(f"{item['icon']} {font(item['title'])}", cb_data, style="primary", raw_text=True)
         ])
 
+    # Pagination navigation row
+    prev_p = cur_page - 1
+    next_p = cur_page + 1
+    app_param = f":{target_app}" if target_app else ""
+
+    nav_row = []
+    if prev_p >= 1:
+        nav_row.append(cbtn(f"⬅️ {font('Prev')}", f"deploy_gh_page:{prev_p}{app_param}", style="primary", raw_text=True))
+    else:
+        nav_row.append(cbtn("⏹️", "noop", style="default", raw_text=True))
+
+    nav_row.append(cbtn(f"📄 {cur_page}/{total_pages}", "noop", style="default", raw_text=True))
+
+    if next_p <= total_pages:
+        nav_row.append(cbtn(f"{font('Next')} ➡️", f"deploy_gh_page:{next_p}{app_param}", style="primary", raw_text=True))
+    else:
+        nav_row.append(cbtn("⏹️", "noop", style="default", raw_text=True))
+
+    rows.append(nav_row)
+
+    custom_cb = f"deploy_custom_url:{target_app}" if target_app else "deploy_custom_url"
     rows.append([
-        cbtn("🔗 Deploy Custom GitHub URL", "deploy_custom_url", style="success")
+        cbtn(f"🔗 {font('Custom GitHub URL')}", custom_cb, style="success", raw_text=True),
+        cbtn(f"🔙 {font('Back to Dashboard')}", "dashboard_main", style="danger", raw_text=True)
     ])
-    rows.append([
-        cbtn("🔙 Back to Dashboard", "dashboard_main", style="danger")
-    ])
+
     return text, ikb(rows)
 
 def build_branch_selection_menu(session_id: str, repo_url: str) -> tuple[str, types.InlineKeyboardMarkup]:
     repo_name = repo_url.replace("https://github.com/", "")
+    sess = _DEPLOY_SESSIONS.get(session_id, {})
+    app_name = sess.get("app_name", "")
+
     t_title = font("Select Target Git Branch")
+    app_info = f"\n📱 <b>{font('Target App:')}</b> <code>{app_name}</code>" if app_name else ""
+
     text = format_multi_bq(
-        bq(f"<b>🌿 {t_title}</b>"),
+        bq(f"<b>🌿 {t_title}</b>{app_info}"),
         bq(f"📦 <b>{font('Repository:')}</b> <code>{repo_name}</code>\n\n<i>{font('Choose which branch to deploy:')}</i>")
     )
     buttons = [
         [
-            cbtn("main", f"deploy_br:{session_id}:main", style="primary"),
-            cbtn("master", f"deploy_br:{session_id}:master", style="primary")
+            cbtn("main", f"deploy_br:{session_id}:main", style="primary", raw_text=True),
+            cbtn("master", f"deploy_br:{session_id}:master", style="primary", raw_text=True)
         ],
         [
-            cbtn("dev", f"deploy_br:{session_id}:dev", style="primary"),
-            cbtn("staging", f"deploy_br:{session_id}:staging", style="primary")
+            cbtn("dev", f"deploy_br:{session_id}:dev", style="primary", raw_text=True),
+            cbtn("staging", f"deploy_br:{session_id}:staging", style="primary", raw_text=True)
         ],
         [
-            cbtn("Cancel", "quick_deploy", style="danger")
+            cbtn(f"🔙 {font('Back to Repos')}", "quick_deploy", style="danger", raw_text=True)
         ]
     ]
     return text, ikb(buttons)
@@ -108,10 +206,10 @@ def build_region_selection_menu(session_id: str) -> tuple[str, types.InlineKeybo
     )
     buttons = [
         [
-            cbtn("🇺🇸 United States (US)", f"deploy_reg:{session_id}:us", style="primary"),
-            cbtn("🇪🇺 Europe (EU)", f"deploy_reg:{session_id}:eu", style="primary")
+            cbtn("🇺🇸 United States (US)", f"deploy_reg:{session_id}:us", style="primary", raw_text=True),
+            cbtn("🇪🇺 Europe (EU)", f"deploy_reg:{session_id}:eu", style="primary", raw_text=True)
         ],
-        [cbtn("Cancel", "quick_deploy", style="danger")]
+        [cbtn(f"❌ {font('Cancel')}", "quick_deploy", style="danger", raw_text=True)]
     ]
     return text, ikb(buttons)
 
@@ -120,7 +218,7 @@ def build_deploy_confirm_menu(session_id: str) -> tuple[str, types.InlineKeyboar
     repo = sess.get("repo_url", "").replace("https://github.com/", "")
     branch = sess.get("branch", "main")
     region = sess.get("region", "us").upper()
-    app_name = sess.get("app_name", "Auto-Generate")
+    app_name = sess.get("app_name") or "Auto-Generate New App"
 
     t_title = font("Confirm App Deployment")
     text = format_multi_bq(
@@ -129,13 +227,13 @@ def build_deploy_confirm_menu(session_id: str) -> tuple[str, types.InlineKeyboar
             f"📦 <b>{font('Repository:')}</b> <code>{repo}</code>\n"
             f"🌿 <b>{font('Branch:')}</b> <code>{branch}</code>\n"
             f"🌐 <b>{font('Region:')}</b> <code>{region}</code>\n"
-            f"📱 <b>{font('App Name:')}</b> <code>{app_name}</code>"
+            f"📱 <b>{font('Target App:')}</b> <code>{app_name}</code>"
         ),
-        bq(f"⚡ <i>{font('Click start to create the app and trigger buildpack compile on Heroku:')}</i>")
+        bq(f"⚡ <i>{font('Click start to trigger buildpack compilation & startup on Heroku:')}</i>")
     )
     buttons = [
-        [cbtn("🚀 Start Deployment", f"deploy_start_now:{session_id}", style="success")],
-        [cbtn("Cancel", "quick_deploy", style="danger")]
+        [cbtn(f"🚀 {font('Start Deployment')}", f"deploy_start_now:{session_id}", style="success", raw_text=True)],
+        [cbtn(f"❌ {font('Cancel')}", "quick_deploy", style="danger", raw_text=True)]
     ]
     return text, ikb(buttons)
 
@@ -160,7 +258,7 @@ async def execute_heroku_deploy(client: Client, cq: types.CallbackQuery, session
     await cq.message.edit_text(
         format_multi_bq(
             bq(f"<b>🚀 {font('Deployment Initializing...')}</b>"),
-            bq(f"⏳ <b>Step 1/3:</b> {font('Creating Heroku application container...')}")
+            bq(f"⏳ <b>Step 1/3:</b> {font('Configuring Heroku application container...')}")
         ),
         link_preview_options=types.LinkPreviewOptions(is_disabled=True)
     )
@@ -168,37 +266,26 @@ async def execute_heroku_deploy(client: Client, cq: types.CallbackQuery, session
     created_app_name = chosen_name
     if not created_app_name:
         gen_prefix = "app-" + str(uuid.uuid4())[:6]
-        ok_app, res_app = await client_api.create_app(name=gen_prefix, region=region)
+        ok_app, res_app = await client_api.create_app(app_name=gen_prefix, region=region, stack="heroku-24")
         if not ok_app or not isinstance(res_app, dict) or "name" not in res_app:
-            ok_app, res_app = await client_api.create_app(region=region)
+            ok_app, res_app = await client_api.create_app(region=region, stack="heroku-24")
             if not ok_app or not isinstance(res_app, dict) or "name" not in res_app:
                 return await cq.message.edit_text(
                     format_multi_bq(
                         bq(f"<b>{config.P_CROSS} {font('App Creation Failed')}</b>"),
                         bq(f"⚠️ <b>Error:</b> <code>{html.escape(str(res_app))}</code>")
                     ),
-                    reply_markup=ikb([[cbtn("Back", "quick_deploy", style="danger")]]),
+                    reply_markup=ikb([[cbtn(f"🔙 {font('Back')}", "quick_deploy", style="danger", raw_text=True)]]),
                     link_preview_options=types.LinkPreviewOptions(is_disabled=True)
                 )
         created_app_name = res_app["name"]
-    else:
-        ok_app, res_app = await client_api.create_app(name=created_app_name, region=region)
-        if not ok_app:
-            return await cq.message.edit_text(
-                format_multi_bq(
-                    bq(f"<b>{config.P_CROSS} {font('App Creation Failed')}</b>"),
-                    bq(f"⚠️ <b>Error:</b> <code>{html.escape(str(res_app))}</code>\n\n<i>App name may already be taken on Heroku.</i>")
-                ),
-                reply_markup=ikb([[cbtn("Back", "quick_deploy", style="danger")]]),
-                link_preview_options=types.LinkPreviewOptions(is_disabled=True)
-            )
 
     await cq.message.edit_text(
         format_multi_bq(
             bq(f"<b>🚀 {font('Deployment Initializing...')}</b>"),
             bq(
-                f"✅ <b>Step 1/3:</b> Created app <code>{created_app_name}</code>\n"
-                f"⏳ <b>Step 2/3:</b> {font('Creating source tarball & uploading buildpack...')}"
+                f"✅ <b>Step 1/3:</b> Container <code>{created_app_name}</code> ready\n"
+                f"⏳ <b>Step 2/3:</b> {font('Downloading GitHub tarball & uploading to Heroku S3...')}"
             )
         ),
         link_preview_options=types.LinkPreviewOptions(is_disabled=True)
@@ -213,7 +300,7 @@ async def execute_heroku_deploy(client: Client, cq: types.CallbackQuery, session
                 bq(f"<b>{config.P_CROSS} {font('Source Blob Creation Failed')}</b>"),
                 bq(f"⚠️ <b>Error:</b> <code>{html.escape(str(source_resp))}</code>")
             ),
-            reply_markup=ikb([[cbtn("Back", "quick_deploy", style="danger")]]),
+            reply_markup=ikb([[cbtn(f"🔙 {font('Back')}", "quick_deploy", style="danger", raw_text=True)]]),
             link_preview_options=types.LinkPreviewOptions(is_disabled=True)
         )
 
@@ -229,7 +316,7 @@ async def execute_heroku_deploy(client: Client, cq: types.CallbackQuery, session
                             bq(f"<b>{config.P_CROSS} {font('Git Tarball Download Failed')}</b>"),
                             bq(f"⚠️ Could not download <code>{branch}</code> branch archive from GitHub (HTTP {tar_resp.status}).")
                         ),
-                        reply_markup=ikb([[cbtn("Back", "quick_deploy", style="danger")]]),
+                        reply_markup=ikb([[cbtn(f"🔙 {font('Back')}", "quick_deploy", style="danger", raw_text=True)]]),
                         link_preview_options=types.LinkPreviewOptions(is_disabled=True)
                     )
                 tar_bytes = await tar_resp.read()
@@ -241,7 +328,7 @@ async def execute_heroku_deploy(client: Client, cq: types.CallbackQuery, session
                             bq(f"<b>{config.P_CROSS} {font('Heroku S3 Upload Failed')}</b>"),
                             bq(f"⚠️ S3 Storage returned HTTP {put_resp.status}.")
                         ),
-                        reply_markup=ikb([[cbtn("Back", "quick_deploy", style="danger")]]),
+                        reply_markup=ikb([[cbtn(f"🔙 {font('Back')}", "quick_deploy", style="danger", raw_text=True)]]),
                         link_preview_options=types.LinkPreviewOptions(is_disabled=True)
                     )
     except Exception as e:
@@ -250,7 +337,7 @@ async def execute_heroku_deploy(client: Client, cq: types.CallbackQuery, session
                 bq(f"<b>{config.P_CROSS} {font('Network Error During Upload')}</b>"),
                 bq(f"⚠️ <code>{html.escape(str(e))}</code>")
             ),
-            reply_markup=ikb([[cbtn("Back", "quick_deploy", style="danger")]]),
+            reply_markup=ikb([[cbtn(f"🔙 {font('Back')}", "quick_deploy", style="danger", raw_text=True)]]),
             link_preview_options=types.LinkPreviewOptions(is_disabled=True)
         )
 
@@ -258,9 +345,9 @@ async def execute_heroku_deploy(client: Client, cq: types.CallbackQuery, session
         format_multi_bq(
             bq(f"<b>🚀 {font('Deployment Initializing...')}</b>"),
             bq(
-                f"✅ <b>Step 1/3:</b> Created app <code>{created_app_name}</code>\n"
-                f"✅ <b>Step 2/3:</b> Uploaded GitHub code archive\n"
-                f"⏳ <b>Step 3/3:</b> {font('Triggering Heroku build engine...')}"
+                f"✅ <b>Step 1/3:</b> Container ready <code>{created_app_name}</code>\n"
+                f"✅ <b>Step 2/3:</b> GitHub code uploaded\n"
+                f"⏳ <b>Step 3/3:</b> {font('Triggering Heroku build engine & buildpacks...')}"
             )
         ),
         link_preview_options=types.LinkPreviewOptions(is_disabled=True)
@@ -273,7 +360,7 @@ async def execute_heroku_deploy(client: Client, cq: types.CallbackQuery, session
                 bq(f"<b>{config.P_CROSS} {font('Build Trigger Failed')}</b>"),
                 bq(f"⚠️ <b>Error:</b> <code>{html.escape(str(build_resp))}</code>")
             ),
-            reply_markup=ikb([[cbtn("Back", "quick_deploy", style="danger")]]),
+            reply_markup=ikb([[cbtn(f"🔙 {font('Back')}", "quick_deploy", style="danger", raw_text=True)]]),
             link_preview_options=types.LinkPreviewOptions(is_disabled=True)
         )
 
@@ -306,42 +393,72 @@ async def execute_heroku_deploy(client: Client, cq: types.CallbackQuery, session
     )
 
     buttons = [
-        [cbtn("📱 Open App Dashboard", f"app_view:{created_app_name}", style="success")],
+        [cbtn(f"📱 {font('Open App Dashboard')}", f"app_view:{created_app_name}", style="success", raw_text=True)],
         [
-            cbtn("📋 Stream Live Logs", f"app_logs:{created_app_name}", style="primary"),
-            cbtn("⚙️ Config Vars", f"app_vars_pag:{created_app_name}:1", style="primary")
+            cbtn(f"📋 {font('Stream Live Logs')}", f"app_logs:{created_app_name}", style="primary", raw_text=True),
+            cbtn(f"⚙️ {font('Config Vars')}", f"app_vars_pag:{created_app_name}:1", style="primary", raw_text=True)
         ],
-        [cbtn("🏠 Main Dashboard", "dashboard_main", style="danger")]
+        [cbtn(f"🏠 {font('Main Dashboard')}", "dashboard_main", style="danger", raw_text=True)]
     ]
     await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
     _DEPLOY_SESSIONS.pop(session_id, None)
 
+# ═════════════════════════════════════════════════════════════════════
+# CALLBACK ROUTERS
+# ═════════════════════════════════════════════════════════════════════
 @Client.on_callback_query(filters.regex(r"^quick_deploy$"))
 async def cb_quick_deploy(client: Client, cq: types.CallbackQuery):
-    user_id = cq.from_user.id
-    text, markup = await build_quick_deploy_menu(user_id)
-    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    await cq.answer()
+    text, markup = build_github_repos_page(page=1)
+    try:
+        await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    except errors.MessageNotModified:
+        pass
 
-@Client.on_callback_query(filters.regex(r"^deploy_tmpl:(\d+)$"))
-async def cb_deploy_tmpl(client: Client, cq: types.CallbackQuery):
+@Client.on_callback_query(filters.regex(r"^deploy_gh_page:(\d+)(?::(.+))?$"))
+async def cb_deploy_gh_page(client: Client, cq: types.CallbackQuery):
+    page_idx = int(cq.matches[0].group(1))
+    target_app = cq.matches[0].group(2) or ""
+    await cq.answer()
+    text, markup = build_github_repos_page(page=page_idx, target_app=target_app)
+    try:
+        await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    except errors.MessageNotModified:
+        pass
+
+@Client.on_callback_query(filters.regex(r"^deploy_repo_pick:(\d+)(?::(.+))?$"))
+async def cb_deploy_repo_pick(client: Client, cq: types.CallbackQuery):
     user_id = cq.from_user.id
-    tmpl_idx = int(cq.matches[0].group(1))
-    tmpl = POPULAR_TEMPLATES[tmpl_idx]
+    repo_idx = int(cq.matches[0].group(1))
+    target_app = cq.matches[0].group(2) or ""
+    item = GITHUB_CATALOGUE[repo_idx]
 
     session_id = str(uuid.uuid4())[:8]
     _DEPLOY_SESSIONS[session_id] = {
         "user_id": user_id,
-        "repo_url": tmpl["repo"],
+        "repo_url": item["repo"],
+        "app_name": target_app,
         "region": "us",
-        "branch": "main"
+        "branch": item.get("branch", "main")
     }
-    text, markup = build_region_selection_menu(session_id)
-    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
-@Client.on_callback_query(filters.regex(r"^deploy_custom_url$"))
+    if target_app:
+        text, markup = build_deploy_confirm_menu(session_id)
+    else:
+        text, markup = build_branch_selection_menu(session_id, item["repo"])
+
+    await cq.answer()
+    try:
+        await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    except errors.MessageNotModified:
+        pass
+
+@Client.on_callback_query(filters.regex(r"^deploy_custom_url(?::(.+))?$"))
 async def cb_deploy_custom(client: Client, cq: types.CallbackQuery):
     user_id = cq.from_user.id
-    _USER_DEPLOY_STEP[user_id] = "awaiting_repo"
+    target_app = cq.matches[0].group(1) or ""
+    _USER_DEPLOY_STEP[user_id] = f"awaiting_repo:{target_app}" if target_app else "awaiting_repo"
+    await cq.answer()
 
     text = format_multi_bq(
         bq(f"<b>🔗 {font('Deploy Custom GitHub Repository')}</b>"),
@@ -351,7 +468,7 @@ async def cb_deploy_custom(client: Client, cq: types.CallbackQuery):
             f"<code>https://github.com/TeamYukki/YukkiMusicBot</code>"
         )
     )
-    buttons = [[cbtn("Cancel", "quick_deploy", style="danger")]]
+    buttons = [[cbtn(f"❌ {font('Cancel')}", "quick_deploy", style="danger", raw_text=True)]]
     await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^deploy_br:(.+?):(.+)$"))
@@ -360,8 +477,18 @@ async def cb_deploy_branch(client: Client, cq: types.CallbackQuery):
     branch = cq.matches[0].group(2)
     if session_id in _DEPLOY_SESSIONS:
         _DEPLOY_SESSIONS[session_id]["branch"] = branch
-    text, markup = build_region_selection_menu(session_id)
-    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+        if not _DEPLOY_SESSIONS[session_id].get("app_name"):
+            text, markup = build_region_selection_menu(session_id)
+        else:
+            text, markup = build_deploy_confirm_menu(session_id)
+    else:
+        return await cq.answer("⚠️ Session expired!", show_alert=True)
+
+    await cq.answer()
+    try:
+        await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    except errors.MessageNotModified:
+        pass
 
 @Client.on_callback_query(filters.regex(r"^deploy_reg:(.+?):(.+)$"))
 async def cb_deploy_region(client: Client, cq: types.CallbackQuery):
@@ -370,7 +497,11 @@ async def cb_deploy_region(client: Client, cq: types.CallbackQuery):
     if session_id in _DEPLOY_SESSIONS:
         _DEPLOY_SESSIONS[session_id]["region"] = region
     text, markup = build_deploy_confirm_menu(session_id)
-    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    await cq.answer()
+    try:
+        await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    except errors.MessageNotModified:
+        pass
 
 @Client.on_callback_query(filters.regex(r"^deploy_start_now:(.+)$"))
 async def cb_deploy_start(client: Client, cq: types.CallbackQuery):
@@ -382,7 +513,7 @@ async def deploy_cmd(client: Client, message: types.Message):
     user_id = message.from_user.id
     if len(message.command) > 1:
         repo_url = message.command[1].strip()
-        app_name = message.command[2].strip() if len(message.command) > 2 else None
+        app_name = message.command[2].strip() if len(message.command) > 2 else ""
         if repo_url.startswith("https://github.com/"):
             session_id = str(uuid.uuid4())[:8]
             _DEPLOY_SESSIONS[session_id] = {
@@ -393,37 +524,45 @@ async def deploy_cmd(client: Client, message: types.Message):
                 "branch": "main"
             }
             text, markup = build_deploy_confirm_menu(session_id)
-            return await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+            return await client.send_message(
+                chat_id=message.chat.id,
+                text=text,
+                reply_markup=markup,
+                link_preview_options=types.LinkPreviewOptions(is_disabled=True)
+            )
 
-    text, markup = await build_quick_deploy_menu(user_id)
-    await message.reply(text, reply_markup=markup)
+    text, markup = build_github_repos_page(page=1)
+    await client.send_message(
+        chat_id=message.chat.id,
+        text=text,
+        reply_markup=markup,
+        link_preview_options=types.LinkPreviewOptions(is_disabled=True)
+    )
 
-@Client.on_message(filters.text & filters.private & ~filters.command(["start", "help", "apps", "app", "logs", "vars", "setvar", "delvar", "restart", "scale", "quota", "accounts", "deploy", "buildpacks", "addons", "ping", "sudo", "2fa", "totp", "otp"]))
+@Client.on_message(filters.text & filters.private & ~filters.command(["start", "help", "apps", "app", "logs", "vars", "setvar", "delvar", "restart", "scale", "quota", "accounts", "deploy", "buildpacks", "addons", "ping", "sudo", "2fa", "totp", "otp", "stats", "cmds", "guide"]))
 async def deploy_wizard_text_listener(client: Client, message: types.Message):
     user_id = message.from_user.id
     raw_text = message.text.strip()
 
-    if raw_text.startswith("https://github.com/") or _USER_DEPLOY_STEP.get(user_id) == "awaiting_repo":
+    step_info = _USER_DEPLOY_STEP.get(user_id, "")
+    if raw_text.startswith("https://github.com/") or step_info.startswith("awaiting_repo"):
         if raw_text.startswith("https://github.com/"):
             repo_url = raw_text.rstrip("/")
+            target_app = step_info.replace("awaiting_repo:", "") if ":" in step_info else ""
             _USER_DEPLOY_STEP.pop(user_id, None)
             session_id = str(uuid.uuid4())[:8]
             _DEPLOY_SESSIONS[session_id] = {
                 "user_id": user_id,
                 "repo_url": repo_url,
+                "app_name": target_app,
                 "region": "us"
             }
             text, markup = build_branch_selection_menu(session_id, repo_url)
-            return await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
-
-    current_step = _USER_DEPLOY_STEP.get(user_id, "")
-    if current_step.startswith("awaiting_appname:"):
-        session_id = current_step.replace("awaiting_appname:", "")
-        if session_id in _DEPLOY_SESSIONS:
-            app_name = "".join(c for c in raw_text.lower() if c.isalnum() or c == "-")
-            _DEPLOY_SESSIONS[session_id]["app_name"] = app_name
-            _USER_DEPLOY_STEP.pop(user_id, None)
-            text, markup = build_deploy_confirm_menu(session_id)
-            return await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+            return await client.send_message(
+                chat_id=message.chat.id,
+                text=text,
+                reply_markup=markup,
+                link_preview_options=types.LinkPreviewOptions(is_disabled=True)
+            )
 
     message.continue_propagation()
