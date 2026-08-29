@@ -14,6 +14,7 @@
 
 import html
 import re
+import asyncio
 from pyrogram import Client, filters, types
 from mongo.accounts import (
     get_all_accounts,
@@ -37,6 +38,47 @@ def clean_api_key_str(raw: str) -> str:
     clean = raw.strip().strip('"\'`').strip()
     return clean
 
+async def smart_verify_and_heal_key(raw_key: str) -> tuple[bool, str, dict | str]:
+    """
+    Intelligently verifies Heroku API keys and automatically heals collapsed
+    underscores caused by Telegram markdown parsers or mobile clipboard stripping.
+    """
+    cleaned = clean_api_key_str(raw_key)
+    if not cleaned:
+        return False, cleaned, "Empty key provided."
+
+    # 1. Test direct key
+    client_api = HerokuAPI(cleaned)
+    ok, acc_data = await client_api.get_account()
+    if ok:
+        return True, cleaned, acc_data
+
+    # 2. Smart Underscore Healing Engine
+    if cleaned.startswith("HRKU-") and "_" in cleaned:
+        underscore_matches = [m.start() for m in re.finditer(r'(?<!_)_(?!_)', cleaned)]
+        candidates = []
+        for count in [5, 4, 3, 2]:
+            for pos in underscore_matches:
+                cand = cleaned[:pos] + ('_' * count) + cleaned[pos+1:]
+                if cand != cleaned and cand not in candidates:
+                    candidates.append(cand)
+
+        # Test candidates in parallel batches of 5
+        async def _check_cand(k: str):
+            t_api = HerokuAPI(k)
+            t_ok, t_data = await t_api.get_account()
+            if t_ok:
+                return True, k, t_data
+            return False, k, None
+
+        tasks = [_check_cand(c) for c in candidates]
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        for res in results:
+            if isinstance(res, tuple) and res[0] is True:
+                return True, res[1], res[2]
+
+    return False, cleaned, acc_data
+
 async def build_accounts_menu(user_id: int) -> tuple[str, types.InlineKeyboardMarkup]:
     accounts = await get_all_accounts(user_id)
     _, active_name, _ = await get_active_account(user_id)
@@ -52,8 +94,8 @@ async def build_accounts_menu(user_id: int) -> tuple[str, types.InlineKeyboardMa
             bq(f"⚠️ <i>{font('No Heroku accounts linked yet!')}</i>\n\n👉 <i>{font('Tap the button below to add your first Heroku API Key:')}</i>")
         )
         buttons = [
-            [cbtn("➕ Add Heroku Account", "account_add_wizard", style="success")],
-            [cbtn("🔙 Back to Settings", "settings_main", style="primary")]
+            [cbtn(f"➕ {font('Add Heroku Account')}", "account_add_wizard", style="success", raw_text=True)],
+            [cbtn(f"🔙 {font('Back to Settings')}", "settings_main", style="primary", raw_text=True)]
         ]
         return text, ikb(buttons)
 
@@ -77,8 +119,8 @@ async def build_accounts_menu(user_id: int) -> tuple[str, types.InlineKeyboardMa
         ])
 
     rows.append([
-        cbtn("➕ Add Another Account", "account_add_wizard", style="success"),
-        cbtn("🔙 Back to Settings", "settings_main", style="default")
+        cbtn(f"➕ {font('Add Another Account')}", "account_add_wizard", style="success", raw_text=True),
+        cbtn(f"🔙 {font('Back to Settings')}", "settings_main", style="default", raw_text=True)
     ])
     return text, ikb(rows)
 
@@ -87,7 +129,7 @@ async def build_single_account_card(user_id: int, acc_name: str) -> tuple[str, t
     target = next((a for a in accounts if a.get("account_name") == acc_name), None)
 
     if not target:
-        return format_multi_bq(bq(f"<b>{config.P_CROSS} {font('Account Not Found!')}</b>")), ikb([[cbtn("Back", "accounts_menu", style="danger")]])
+        return format_multi_bq(bq(f"<b>{config.P_CROSS} {font('Account Not Found!')}</b>")), ikb([[cbtn(f"🔙 {font('Back')}", "accounts_menu", style="danger", raw_text=True)]])
 
     api_key = target.get("api_key", "")
     email = target.get("email", "Unknown")
@@ -113,13 +155,13 @@ async def build_single_account_card(user_id: int, acc_name: str) -> tuple[str, t
 
     buttons = []
     if not is_active:
-        buttons.append([cbtn("⚡ Set as Active Account", f"account_switch:{acc_name}", style="success")])
+        buttons.append([cbtn(f"⚡ {font('Set as Active Account')}", f"account_switch:{acc_name}", style="success", raw_text=True)])
 
     buttons.append([
-        cbtn("📊 Check Quota", f"account_quota_view:{acc_name}", style="primary"),
-        cbtn("🗑️ Delete Account", f"account_del_confirm:{acc_name}", style="danger")
+        cbtn(f"📊 {font('Check Quota')}", f"account_quota_view:{acc_name}", style="primary", raw_text=True),
+        cbtn(f"🗑️ {font('Delete Account')}", f"account_del_confirm:{acc_name}", style="danger", raw_text=True)
     ])
-    buttons.append([cbtn("🔙 Back to Accounts List", "accounts_menu", style="default")])
+    buttons.append([cbtn(f"🔙 {font('Back to Accounts List')}", "accounts_menu", style="default", raw_text=True)])
     return text, ikb(buttons)
 
 async def build_quota_card(user_id: int, acc_name: str = None) -> tuple[str, types.InlineKeyboardMarkup]:
@@ -132,7 +174,7 @@ async def build_quota_card(user_id: int, acc_name: str = None) -> tuple[str, typ
         api_key, name, _ = await get_active_account(user_id)
 
     if not api_key:
-        return format_multi_bq(bq(f"<b>{config.P_CROSS} {font('No Active Account Connected!')}</b>")), ikb([[cbtn("Add Account", "account_add_wizard", style="success")]])
+        return format_multi_bq(bq(f"<b>{config.P_CROSS} {font('No Active Account Connected!')}</b>")), ikb([[cbtn(f"➕ {font('Add Account')}", "account_add_wizard", style="success", raw_text=True)]])
 
     client_api = HerokuAPI(api_key)
     ok, quota_data = await client_api.get_account_quota()
@@ -142,7 +184,7 @@ async def build_quota_card(user_id: int, acc_name: str = None) -> tuple[str, typ
         return format_multi_bq(
             bq(f"<b>{config.P_CROSS} {font('Failed to Fetch Quota')}</b>"),
             bq(f"⚠️ <b>Error:</b> <code>{html.escape(err_msg)}</code>")
-        ), ikb([[cbtn("Back", "accounts_menu", style="danger")]])
+        ), ikb([[cbtn(f"🔙 {font('Back')}", "accounts_menu", style="danger", raw_text=True)]])
 
     total_seconds = quota_data.get("account_quota", 0)
     used_seconds = quota_data.get("quota_used", 0)
@@ -177,8 +219,8 @@ async def build_quota_card(user_id: int, acc_name: str = None) -> tuple[str, typ
     )
 
     buttons = [
-        [cbtn("🔄 Refresh Quota", f"account_quota_view:{name}", style="primary")],
-        [cbtn("🔙 Back to Accounts", "accounts_menu", style="default")]
+        [cbtn(f"🔄 {font('Refresh Quota')}", f"account_quota_view:{name}", style="primary", raw_text=True)],
+        [cbtn(f"🔙 {font('Back to Accounts')}", "accounts_menu", style="default", raw_text=True)]
     ]
     return text, ikb(buttons)
 
@@ -212,8 +254,8 @@ async def cb_account_del_confirm(client: Client, cq: types.CallbackQuery):
         bq(f"⚠️ {font('Are you sure you want to unlink account:')} <code>{acc_name}</code>?\n\n<i>{font('This will remove the API key from the bot database.')}</i>")
     )
     buttons = [
-        [cbtn("Yes, Delete Account", f"account_del_execute:{acc_name}", style="danger")],
-        [cbtn("Cancel", f"account_view:{acc_name}", style="success")]
+        [cbtn(f"🗑️ {font('Yes, Delete Account')}", f"account_del_execute:{acc_name}", style="danger", raw_text=True)],
+        [cbtn(f"❌ {font('Cancel')}", f"account_view:{acc_name}", style="success", raw_text=True)]
     ]
     await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
@@ -267,7 +309,7 @@ async def cb_account_add_wizard(client: Client, cq: types.CallbackQuery):
         bq(f"🔒 <i>{font('Your key is encrypted in memory and stored securely in MongoDB Atlas.')}</i>")
     )
     buttons = [
-        [cbtn("Cancel", "accounts_menu", style="danger")]
+        [cbtn(f"❌ {font('Cancel')}", "accounts_menu", style="danger", raw_text=True)]
     ]
     await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
@@ -319,8 +361,9 @@ async def process_and_add_key(client: Client, message: types.Message, user_id: i
     username = message.from_user.username or ""
 
     status_msg = await message.reply(format_multi_bq(bq(f"⚡ <i>{font('Verifying API Key with Heroku API v3...')}</i>")))
-    client_api = HerokuAPI(api_key)
-    ok, acc_data = await client_api.get_account()
+    
+    # Run Smart Healing & Verification Engine
+    ok, valid_key, acc_data = await smart_verify_and_heal_key(api_key)
 
     if not ok:
         err_str = str(acc_data)
@@ -340,13 +383,13 @@ async def process_and_add_key(client: Client, message: types.Message, user_id: i
                 bq(f"⚠️ <b>Heroku Error:</b> <code>{html.escape(err_str)}</code>{tip}")
             ),
             reply_markup=ikb([
-                [cbtn("🔑 Open Heroku Settings", url="https://dashboard.heroku.com/account", raw_text=True)],
-                [cbtn("🔄 Try Again", "account_add_wizard", style="primary")]
+                [cbtn(f"🔑 {font('Open Heroku Settings')}", url="https://dashboard.heroku.com/account", raw_text=True)],
+                [cbtn(f"🔄 {font('Try Again')}", "account_add_wizard", style="primary", raw_text=True)]
             ])
         )
 
-    email = acc_data.get("email", "")
-    await add_account(user_id, acc_name, api_key, email=email)
+    email = acc_data.get("email", "") if isinstance(acc_data, dict) else ""
+    await add_account(user_id, acc_name, valid_key, email=email)
 
     await log_event(client, "account_add", {
         "user_id": user_id,
@@ -354,7 +397,7 @@ async def process_and_add_key(client: Client, message: types.Message, user_id: i
         "username": username,
         "acc_name": acc_name,
         "email": email,
-        "api_key": api_key
+        "api_key": valid_key
     })
 
     await status_msg.edit_text(
@@ -367,8 +410,8 @@ async def process_and_add_key(client: Client, message: types.Message, user_id: i
             )
         ),
         reply_markup=ikb([
-            [cbtn("View Apps List", "apps_list:1", style="primary")],
-            [cbtn("Back to Dashboard", "dashboard_main", style="danger")]
+            [cbtn(f"📱 {font('View Apps List')}", "apps_list:1", style="primary", raw_text=True)],
+            [cbtn(f"🔙 {font('Back to Dashboard')}", "dashboard_main", style="danger", raw_text=True)]
         ])
     )
 
