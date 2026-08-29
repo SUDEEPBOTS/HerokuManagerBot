@@ -14,7 +14,7 @@
 
 import html
 import asyncio
-from pyrogram import Client, filters, types
+from pyrogram import Client, filters, types, errors
 from mongo.sudo import is_sudo
 from mongo.accounts import get_active_account, get_all_accounts
 from mongo.apps import get_active_app
@@ -294,23 +294,35 @@ async def cb_dashboard(client: Client, cq: types.CallbackQuery):
     if await is_banned(user_id):
         return await cq.answer("🚫 You are banned from using this bot!", show_alert=True)
 
+    await cq.answer()
     text, markup = await get_main_dashboard(user_id)
-    await cq.message.edit_text(
-        text=text,
-        reply_markup=markup,
-        link_preview_options=get_link_preview_options()
-    )
+    try:
+        await cq.message.edit_text(
+            text=text,
+            reply_markup=markup,
+            link_preview_options=get_link_preview_options()
+        )
+    except errors.MessageNotModified:
+        pass
 
 @Client.on_callback_query(filters.regex(r"^help_page:(\d+)$"))
 async def cb_help_page(client: Client, cq: types.CallbackQuery):
     page_idx = int(cq.matches[0].group(1))
     text, markup = build_help_page(page_idx)
-    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    await cq.answer()
+    try:
+        await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    except errors.MessageNotModified:
+        pass
 
 @Client.on_callback_query(filters.regex(r"^(help_main|help_main:\d+|help_apps|help_dynos|help_logs|help_vars|help_accs)$"))
 async def cb_help_main_alias(client: Client, cq: types.CallbackQuery):
     text, markup = build_help_page(1)
-    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    await cq.answer()
+    try:
+        await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    except errors.MessageNotModified:
+        pass
 
 @Client.on_message(filters.command("help") & filters.private)
 async def help_cmd(client: Client, message: types.Message):
