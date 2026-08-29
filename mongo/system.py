@@ -15,6 +15,7 @@
 import logging
 from mongo.db import db
 from utils.cache import get_cache, set_cache, invalidate_cache
+import config
 
 logger = logging.getLogger("HerokuBot.SystemDB")
 
