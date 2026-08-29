@@ -240,6 +240,7 @@ def build_help_grid_menu() -> tuple[str, types.InlineKeyboardMarkup]:
             cbtn(f"👑 {font('Admin Suite')}", "help_mod:admin", style="danger", raw_text=True)
         ],
         [
+            cbtn(f"📖 {font('Interactive User Guide')}", "guide_main", style="success", raw_text=True),
             cbtn(f"🔙 {font('Back to Dashboard')}", "dashboard_main", style="default", raw_text=True)
         ]
     ]
@@ -258,6 +259,9 @@ def build_help_module_card(mod_key: str) -> tuple[str, types.InlineKeyboardMarku
     buttons = [
         [
             cbtn(f"🔙 {font('Back to Help Menu')}", "help_main_grid", style="primary", raw_text=True),
+            cbtn(f"📖 {font('User Guide')}", "guide_main", style="success", raw_text=True)
+        ],
+        [
             cbtn(f"🏠 {font('Main Dashboard')}", "dashboard_main", style="danger", raw_text=True)
         ]
     ]
