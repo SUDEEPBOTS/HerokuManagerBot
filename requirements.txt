@@ -4,3 +4,5 @@ motor
 aiohttp
 psutil
 python-dotenv
+pillow>=10.0.0
+pyzbar>=0.1.9

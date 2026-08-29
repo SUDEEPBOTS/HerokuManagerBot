@@ -20,13 +20,36 @@ import base64
 import html
 import asyncio
 import re
+import io
+import urllib.parse
 from pyrogram import Client, filters, types, errors
 from utils.keyboards import cbtn, ikb
 from utils.fonts import font, bq, format_multi_bq
 import config
 
+try:
+    import PIL.Image
+    from pyzbar.pyzbar import decode as decode_qr
+    QR_SUPPORTED = True
+except Exception:
+    QR_SUPPORTED = False
+
 _ACTIVE_2FA_TASKS = {}
 _USER_2FA_STATE = {}
+
+def extract_secret_from_text(raw_text: str) -> str:
+    if "otpauth://" in raw_text:
+        try:
+            parsed = urllib.parse.urlparse(raw_text)
+            params = urllib.parse.parse_qs(parsed.query)
+            if "secret" in params:
+                return params["secret"][0].strip()
+        except Exception:
+            pass
+    m = re.search(r'([A-Za-z2-7]{8,64})', raw_text)
+    if m:
+        return m.group(1).upper()
+    return raw_text.strip().upper()
 
 def generate_totp(secret: str, digits: int = 6, interval: int = 30) -> tuple[str, int]:
     clean_secret = re.sub(r'[^A-Za-z2-7]', '', secret).upper()
@@ -49,7 +72,28 @@ def generate_totp(secret: str, digits: int = 6, interval: int = 30) -> tuple[str
     otp = str(code % (10 ** digits)).zfill(digits)
     return otp, remaining_seconds
 
-def build_2fa_card(secret: str) -> tuple[str, types.InlineKeyboardMarkup, str]:
+def build_2fa_mode_menu() -> tuple[str, types.InlineKeyboardMarkup]:
+    t_title = font("2FA Authenticator Suite")
+    t_desc = font("Generate live 6-digit TOTP verification codes on-the-fly according to RFC 6238 standards with 30s auto-rotation:")
+
+    text = format_multi_bq(
+        bq(f"<b>🔐 {t_title}</b>"),
+        bq(f"💡 <i>{t_desc}</i>"),
+        bq(f"👉 <i>{font('Choose how you want to input your 2FA credentials below:')}</i>")
+    )
+
+    buttons = [
+        [
+            cbtn(f"✍️ {font('Enter Key Manually')}", "twofa_mode_manual", style="primary", raw_text=True),
+            cbtn(f"📷 {font('Scan QR Code Image')}", "twofa_mode_qr", style="success", raw_text=True)
+        ],
+        [
+            cbtn(f"🔙 {font('Back to Dashboard')}", "dashboard_main", style="danger", raw_text=True)
+        ]
+    ]
+    return text, ikb(buttons)
+
+def build_2fa_card(secret: str, issuer: str = "") -> tuple[str, types.InlineKeyboardMarkup, str]:
     try:
         otp, rem_seconds = generate_totp(secret)
     except Exception as e:
@@ -63,21 +107,24 @@ def build_2fa_card(secret: str) -> tuple[str, types.InlineKeyboardMarkup, str]:
     t_otp = font("Live 2FA Code:")
     t_valid = font("Expires In:")
     t_sec = font("Secret Key:")
-    t_guide = font("Code and copy button auto-update when the 30-second cycle completes. Tap the button below to copy code!")
+    t_guide = font("Code and copy button auto-update every 30s. Tap the button below to copy code!")
 
     spaced_otp = f"{otp[:3]} {otp[3:]}"
+    clean_sec = re.sub(r'[^A-Za-z2-7]', '', secret).upper()
+
+    sec_display = f"{clean_sec[:4]}...{clean_sec[-4:]}" if len(clean_sec) > 12 else clean_sec
+
+    header_extra = f" ({html.escape(issuer)})" if issuer else ""
 
     text = format_multi_bq(
-        bq(f"<b>🔐 {t_title}</b>"),
+        bq(f"<b>🔐 {t_title}{header_extra}</b>"),
         bq(
             f"🔑 <b>{t_otp}</b> <code>{spaced_otp}</code>\n"
             f"⏳ <b>{t_valid}</b> <code>{rem_seconds}s Remaining (Auto-Rotates)</code>\n"
-            f"🛡️ <b>{t_sec}</b> <code>{html.escape(secret)}</code>"
+            f"🛡️ <b>{t_sec}</b> <code>{html.escape(sec_display)}</code>"
         ),
         bq(f"💡 <i>{t_guide}</i>")
     )
-
-    clean_sec = re.sub(r'[^A-Za-z2-7]', '', secret).upper()
 
     buttons = [
         [
@@ -99,13 +146,7 @@ async def _auto_refresh_2fa_loop(client: Client, chat_id: int, message_id: int, 
             sleep_duration = 30 - (now % 30)
             await asyncio.sleep(sleep_duration + 0.2)
 
-            if _ACTIVE_2FA_TASKS.get(task_key) != asyncio.current_task():
-                break
-
-            text, markup, current_otp = build_2fa_card(secret)
-            if not current_otp:
-                break
-
+            text, markup, _ = build_2fa_card(secret)
             try:
                 await client.edit_message_text(
                     chat_id=chat_id,
@@ -114,96 +155,221 @@ async def _auto_refresh_2fa_loop(client: Client, chat_id: int, message_id: int, 
                     reply_markup=markup,
                     link_preview_options=types.LinkPreviewOptions(is_disabled=True)
                 )
-            except errors.FloodWait as f_err:
-                await asyncio.sleep(f_err.value)
             except errors.MessageNotModified:
                 pass
             except Exception:
                 break
-    except Exception:
-        pass
     finally:
         _ACTIVE_2FA_TASKS.pop(task_key, None)
 
-@Client.on_message(filters.command(["2fa", "totp", "otp"]) & filters.private, group=-1)
-async def twofa_cmd(client: Client, message: types.Message):
-    user_id = message.from_user.id
-    _USER_2FA_STATE.pop(user_id, None)
-
-    if len(message.command) < 2:
-        _USER_2FA_STATE[user_id] = True
-        text = format_multi_bq(
-            bq(f"<b>🔐 {font('2FA Live OTP Generator')}</b>"),
-            bq(
-                f"👉 <b>{font('Send your 2FA Secret Key directly in this chat now:')}</b>\n\n"
-                f"<i>Example:</i> <code>JBSWY3DPEHPK3PXP</code>\n"
-                f"<i>Or with command:</i> <code>/2fa JBSWY3DPEHPK3PXP</code>"
-            ),
-            bq(f"💡 <i>{font('Compatible with Google Authenticator, Heroku 2FA, GitHub, and Instagram.')}</i>")
-        )
-        return await message.reply(text, reply_markup=ikb([[cbtn("Cancel", "dashboard_main", style="danger")]]), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
-
-    secret = " ".join(message.command[1:]).strip()
-    text, markup, otp = build_2fa_card(secret)
-    sent_msg = await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
-
-    if otp:
-        task_key = f"{sent_msg.chat.id}:{sent_msg.id}"
-        task = asyncio.create_task(_auto_refresh_2fa_loop(client, sent_msg.chat.id, sent_msg.id, secret))
-        _ACTIVE_2FA_TASKS[task_key] = task
-
+# ═════════════════════════════════════════════════════════════════════
+# HANDLERS (GROUP=-1 TOP PRIORITY)
+# ═════════════════════════════════════════════════════════════════════
 @Client.on_callback_query(filters.regex(r"^twofa_prompt$"), group=-1)
 async def cb_twofa_prompt(client: Client, cq: types.CallbackQuery):
+    await cq.answer()
+    text, markup = build_2fa_mode_menu()
+    try:
+        await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    except errors.MessageNotModified:
+        pass
+
+@Client.on_callback_query(filters.regex(r"^twofa_mode_manual$"), group=-1)
+async def cb_twofa_mode_manual(client: Client, cq: types.CallbackQuery):
     user_id = cq.from_user.id
-    _USER_2FA_STATE[user_id] = True
+    _USER_2FA_STATE[user_id] = "awaiting_manual"
+    await cq.answer()
 
     text = format_multi_bq(
-        bq(f"<b>🔐 {font('2FA Authenticator Generator')}</b>"),
+        bq(f"<b>✍️ {font('Enter 2FA Secret Key')}</b>"),
         bq(
-            f"👉 <b>{font('Please send your 2FA Secret Key now in this chat:')}</b>\n\n"
-            f"<i>Example:</i> <code>JBSWY3DPEHPK3PXP</code>\n"
-            f"<i>Or use:</i> <code>/2fa &lt;secret&gt;</code>"
+            f"👉 <b>{font('Please send your Base32 secret key in this chat now:')}</b>\n\n"
+            f"<i>Example:</i>\n"
+            f"<code>JBSWY3DPEHPK3PXP</code>\n\n"
+            f"<i>{font('Or use command:')}</i> <code>/2fa &lt;secret_key&gt;</code>"
         ),
-        bq(f"🔒 <i>{font('Generated instantly on-the-fly according to RFC 6238 TOTP standards with automatic 30s auto-rotation.')}</i>")
+        bq(f"🔒 <i>{font('Your OTP will be generated instantly with a 1-tap copy button.')}</i>")
     )
-    buttons = [
-        [cbtn("🔙 Back to Settings", "settings_main", style="primary")],
-        [cbtn("🏠 Main Dashboard", "dashboard_main", style="danger")]
-    ]
+    buttons = [[cbtn(f"🔙 {font('Back')}", "twofa_prompt", style="danger", raw_text=True)]]
     await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
-@Client.on_message(filters.private & filters.text & ~filters.command(["start", "help", "apps", "settings", "admin", "broadcast", "2fa", "totp", "otp", "vars", "logs", "scale", "restart", "deploy"]), group=-1)
-async def catch_raw_2fa_input(client: Client, message: types.Message):
-    user_id = message.from_user.id
-    text_content = message.text.strip()
+@Client.on_callback_query(filters.regex(r"^twofa_mode_qr$"), group=-1)
+async def cb_twofa_mode_qr(client: Client, cq: types.CallbackQuery):
+    user_id = cq.from_user.id
+    _USER_2FA_STATE[user_id] = "awaiting_qr"
+    await cq.answer()
 
-    is_state_waiting = _USER_2FA_STATE.get(user_id, False)
-    clean_candidate = re.sub(r'[\s=-]', '', text_content).upper()
-    is_base32_like = bool(re.fullmatch(r'^[A-Z2-7]{12,128}$', clean_candidate))
-
-    if is_state_waiting or is_base32_like:
-        _USER_2FA_STATE.pop(user_id, None)
-        text, markup, otp = build_2fa_card(text_content)
-        sent_msg = await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
-        if otp:
-            task_key = f"{sent_msg.chat.id}:{sent_msg.id}"
-            task = asyncio.create_task(_auto_refresh_2fa_loop(client, sent_msg.chat.id, sent_msg.id, text_content))
-            _ACTIVE_2FA_TASKS[task_key] = task
-        return
-
-    message.continue_propagation()
+    text = format_multi_bq(
+        bq(f"<b>📷 {font('Scan 2FA QR Code Image')}</b>"),
+        bq(
+            f"👉 <b>{font('Please send / upload a photo or screenshot of the QR Code in this chat now:')}</b>\n\n"
+            f"📸 <i>{font('The bot will automatically scan the QR code, extract the secret key, and generate your live OTP instantly!')}</i>"
+        ),
+        bq(f"🔒 <i>{font('Supports Google Authenticator, Heroku, GitHub, AWS QR codes.')}</i>")
+    )
+    buttons = [[cbtn(f"🔙 {font('Back')}", "twofa_prompt", style="danger", raw_text=True)]]
+    await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^twofa_ref:(.+)$"), group=-1)
 async def cb_twofa_refresh(client: Client, cq: types.CallbackQuery):
     secret = cq.matches[0].group(1)
-    text, markup, otp = build_2fa_card(secret)
+    text, markup, _ = build_2fa_card(secret)
+    await cq.answer("🔄 2FA Code Synced!")
     try:
-        await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
-        await cq.answer("🔄 2FA OTP Synced!")
-    except Exception:
-        await cq.answer("⏳ OTP is currently in sync!")
+        await cq.message.edit_text(
+            text=text,
+            reply_markup=markup,
+            link_preview_options=types.LinkPreviewOptions(is_disabled=True)
+        )
+    except errors.MessageNotModified:
+        pass
 
-    if otp:
-        task_key = f"{cq.message.chat.id}:{cq.message.id}"
-        task = asyncio.create_task(_auto_refresh_2fa_loop(client, cq.message.chat.id, cq.message.id, secret))
-        _ACTIVE_2FA_TASKS[task_key] = task
+@Client.on_message(filters.command(["2fa", "totp", "otp"]) & filters.private, group=-1)
+async def twofa_cmd(client: Client, message: types.Message):
+    if len(message.command) < 2:
+        text, markup = build_2fa_mode_menu()
+        return await client.send_message(
+            chat_id=message.chat.id,
+            text=text,
+            reply_markup=markup,
+            link_preview_options=types.LinkPreviewOptions(is_disabled=True)
+        )
+
+    secret = extract_secret_from_text(message.command[1])
+    text, markup, _ = build_2fa_card(secret)
+    msg = await client.send_message(
+        chat_id=message.chat.id,
+        text=text,
+        reply_markup=markup,
+        link_preview_options=types.LinkPreviewOptions(is_disabled=True)
+    )
+
+    task_key = f"{msg.chat.id}:{msg.id}"
+    old_task = _ACTIVE_2FA_TASKS.get(task_key)
+    if old_task and not old_task.done():
+        old_task.cancel()
+    _ACTIVE_2FA_TASKS[task_key] = asyncio.create_task(
+        _auto_refresh_2fa_loop(client, msg.chat.id, msg.id, secret)
+    )
+
+# ═════════════════════════════════════════════════════════════════════
+# QR CODE SCANNER LISTENER (PHOTOS & DOCUMENT IMAGES)
+# ═════════════════════════════════════════════════════════════════════
+@Client.on_message((filters.photo | filters.document) & filters.private, group=-1)
+async def qr_code_image_listener(client: Client, message: types.Message):
+    user_id = message.from_user.id
+    is_awaiting_qr = (_USER_2FA_STATE.get(user_id) == "awaiting_qr")
+
+    if not QR_SUPPORTED:
+        if is_awaiting_qr:
+            _USER_2FA_STATE.pop(user_id, None)
+            return await client.send_message(
+                chat_id=message.chat.id,
+                text="⚠️ QR Decoder is not available. Please send the text secret key instead."
+            )
+        message.continue_propagation()
+        return
+
+    # Check if document is an image or photo
+    is_image = False
+    if message.photo:
+        is_image = True
+    elif message.document and message.document.mime_type and message.document.mime_type.startswith("image/"):
+        is_image = True
+
+    if not is_image and not is_awaiting_qr:
+        message.continue_propagation()
+        return
+
+    try:
+        _USER_2FA_STATE.pop(user_id, None)
+        status_msg = await client.send_message(
+            chat_id=message.chat.id,
+            text=format_multi_bq(bq(f"⚡ <i>{font('Scanning image for 2FA QR Code...')}</i>"))
+        )
+
+        file_bytes = await client.download_media(message, in_memory=True)
+        img = PIL.Image.open(io.BytesIO(file_bytes.getbuffer()))
+        decoded_objs = decode_qr(img)
+
+        if not decoded_objs:
+            return await status_msg.edit_text(
+                format_multi_bq(
+                    bq(f"<b>{config.P_CROSS} {font('No QR Code Detected!')}</b>"),
+                    bq(f"⚠️ <i>{font('Could not find a valid 2FA QR code in this image. Please send a clearer screenshot or enter the key manually.')}</i>")
+                ),
+                reply_markup=ikb([[cbtn(f"🔙 {font('Back')}", "twofa_prompt", style="danger", raw_text=True)]])
+            )
+
+        raw_qr_data = decoded_objs[0].data.decode("utf-8")
+        secret = extract_secret_from_text(raw_qr_data)
+
+        # Check issuer / label
+        issuer = ""
+        if "otpauth://" in raw_qr_data:
+            try:
+                parsed = urllib.parse.urlparse(raw_qr_data)
+                params = urllib.parse.parse_qs(parsed.query)
+                issuer = params.get("issuer", [""])[0] or parsed.path.strip("/").split(":")[-1]
+            except Exception:
+                pass
+
+        text, markup, _ = build_2fa_card(secret, issuer=issuer)
+        await status_msg.edit_text(
+            text=text,
+            reply_markup=markup,
+            link_preview_options=types.LinkPreviewOptions(is_disabled=True)
+        )
+
+        task_key = f"{status_msg.chat.id}:{status_msg.id}"
+        old_task = _ACTIVE_2FA_TASKS.get(task_key)
+        if old_task and not old_task.done():
+            old_task.cancel()
+        _ACTIVE_2FA_TASKS[task_key] = asyncio.create_task(
+            _auto_refresh_2fa_loop(client, status_msg.chat.id, status_msg.id, secret)
+        )
+
+    except Exception as e:
+        if is_awaiting_qr:
+            await client.send_message(
+                chat_id=message.chat.id,
+                text=f"⚠️ Error reading image: <code>{html.escape(str(e))}</code>"
+            )
+        else:
+            message.continue_propagation()
+
+# ═════════════════════════════════════════════════════════════════════
+# RAW BASE32 TEXT LISTENER
+# ═════════════════════════════════════════════════════════════════════
+@Client.on_message(filters.text & filters.private & ~filters.command(["start", "help", "apps", "app", "logs", "vars", "setvar", "delvar", "restart", "scale", "quota", "accounts", "deploy", "buildpacks", "addons", "ping", "sudo", "stats", "cmds", "commands"]), group=-1)
+async def catch_raw_2fa_input(client: Client, message: types.Message):
+    user_id = message.from_user.id
+    raw_text = message.text.strip()
+
+    is_waiting_2fa = (_USER_2FA_STATE.get(user_id) == "awaiting_manual")
+    clean_candidate = re.sub(r'[^A-Za-z2-7]', '', raw_text).upper()
+
+    if is_waiting_2fa or (len(clean_candidate) in (16, 26, 32, 52, 64) and not raw_text.startswith("HRKU-") and not raw_text.startswith("https://") and " " not in raw_text):
+        _USER_2FA_STATE.pop(user_id, None)
+        try:
+            secret = extract_secret_from_text(raw_text)
+            text, markup, _ = build_2fa_card(secret)
+            msg = await client.send_message(
+                chat_id=message.chat.id,
+                text=text,
+                reply_markup=markup,
+                link_preview_options=types.LinkPreviewOptions(is_disabled=True)
+            )
+
+            task_key = f"{msg.chat.id}:{msg.id}"
+            old_task = _ACTIVE_2FA_TASKS.get(task_key)
+            if old_task and not old_task.done():
+                old_task.cancel()
+            _ACTIVE_2FA_TASKS[task_key] = asyncio.create_task(
+                _auto_refresh_2fa_loop(client, msg.chat.id, msg.id, secret)
+            )
+            return
+        except Exception:
+            pass
+
+    message.continue_propagation()
