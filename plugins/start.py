@@ -108,9 +108,6 @@ async def get_main_dashboard(user_id: int) -> tuple[str, types.InlineKeyboardMar
 
     return text, ikb(buttons)
 
-# ═════════════════════════════════════════════════════════════════════
-# 2-TIER YUKI6-STYLE HELP ARCHITECTURE
-# ═════════════════════════════════════════════════════════════════════
 HELP_MODULES = {
     "apps": {
         "title": "Application Management",
@@ -276,11 +273,15 @@ async def start_cmd(client: Client, message: types.Message):
     )
 
     if banned:
-        return await message.reply(format_multi_bq(bq(f"<b>🚫 {font('You are banned from using this bot!')}</b>")))
+        return await client.send_message(
+            chat_id=message.chat.id,
+            text=format_multi_bq(bq(f"<b>🚫 {font('You are banned from using this bot!')}</b>"))
+        )
 
     if maint and not is_admin:
-        return await message.reply(
-            format_multi_bq(
+        return await client.send_message(
+            chat_id=message.chat.id,
+            text=format_multi_bq(
                 bq(f"<b>🚧 {font('Maintenance Mode Active')}</b>"),
                 bq(f"<i>{font('The bot is currently undergoing scheduled infrastructure upgrades. Please check back shortly!')}</i>")
             )
@@ -289,12 +290,18 @@ async def start_cmd(client: Client, message: types.Message):
     fsub_ok, invite_link, _ = await check_fsub(client, user_id)
     if not fsub_ok:
         text, markup = build_fsub_card(invite_link)
-        return await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+        return await client.send_message(
+            chat_id=message.chat.id,
+            text=text,
+            reply_markup=markup,
+            link_preview_options=types.LinkPreviewOptions(is_disabled=True)
+        )
 
     asyncio.create_task(_background_register_and_notify(client, user_id, username, first_name))
 
     text, markup = await get_main_dashboard(user_id)
-    await message.reply(
+    await client.send_message(
+        chat_id=message.chat.id,
         text=text,
         reply_markup=markup,
         link_preview_options=get_link_preview_options()
@@ -369,4 +376,9 @@ async def cb_help_page_fallback(client: Client, cq: types.CallbackQuery):
 @Client.on_message(filters.command("help") & filters.private)
 async def help_cmd(client: Client, message: types.Message):
     text, markup = build_help_grid_menu()
-    await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    await client.send_message(
+        chat_id=message.chat.id,
+        text=text,
+        reply_markup=markup,
+        link_preview_options=types.LinkPreviewOptions(is_disabled=True)
+    )
