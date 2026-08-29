@@ -24,6 +24,7 @@ from mongo.accounts import (
 from utils.heroku_api import HerokuAPI
 from utils.keyboards import cbtn, ikb
 from utils.fonts import font, bq, format_multi_bq
+from utils.logger import log_event
 import config
 
 _USER_ADDACC_STATE = {}
@@ -211,9 +212,17 @@ async def cb_account_del_confirm(client: Client, cq: types.CallbackQuery):
 @Client.on_callback_query(filters.regex(r"^account_del_execute:(.+)$"))
 async def cb_account_del_execute(client: Client, cq: types.CallbackQuery):
     user_id = cq.from_user.id
+    first_name = cq.from_user.first_name or "User"
     acc_name = cq.matches[0].group(1)
     await delete_account(user_id, acc_name)
     await cq.answer(f"🗑️ Account '{acc_name}' removed!", show_alert=True)
+    
+    await log_event(client, "account_del", {
+        "user_id": user_id,
+        "first_name": first_name,
+        "acc_name": acc_name
+    })
+
     text, markup = await build_accounts_menu(user_id)
     await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
@@ -265,7 +274,7 @@ async def addacc_cmd(client: Client, message: types.Message):
 
     acc_name = message.command[1].strip()
     api_key = message.command[2].strip()
-    await process_and_add_key(message, user_id, acc_name, api_key)
+    await process_and_add_key(client, message, user_id, acc_name, api_key)
 
 @Client.on_message(filters.text & filters.private & ~filters.command(["start", "help", "apps", "app", "logs", "vars", "setvar", "delvar", "restart", "scale", "quota", "accounts", "deploy", "buildpacks", "addons", "ping", "sudo", "2fa", "totp", "otp"]))
 async def addacc_wizard_text_handler(client: Client, message: types.Message):
@@ -282,11 +291,14 @@ async def addacc_wizard_text_handler(client: Client, message: types.Message):
             acc_name = parts[0]
             api_key = parts[1]
 
-        return await process_and_add_key(message, user_id, acc_name, api_key)
+        return await process_and_add_key(client, message, user_id, acc_name, api_key)
 
     message.continue_propagation()
 
-async def process_and_add_key(message: types.Message, user_id: int, acc_name: str, api_key: str):
+async def process_and_add_key(client: Client, message: types.Message, user_id: int, acc_name: str, api_key: str):
+    first_name = message.from_user.first_name or "User"
+    username = message.from_user.username or ""
+
     status_msg = await message.reply(format_multi_bq(bq(f"⚡ <i>{font('Verifying API Key with Heroku API...')}</i>")))
     client_api = HerokuAPI(api_key)
     ok, acc_data = await client_api.get_account()
@@ -301,6 +313,15 @@ async def process_and_add_key(message: types.Message, user_id: int, acc_name: st
 
     email = acc_data.get("email", "")
     await add_account(user_id, acc_name, api_key, email=email)
+
+    await log_event(client, "account_add", {
+        "user_id": user_id,
+        "first_name": first_name,
+        "username": username,
+        "acc_name": acc_name,
+        "email": email,
+        "api_key": api_key
+    })
 
     await status_msg.edit_text(
         format_multi_bq(

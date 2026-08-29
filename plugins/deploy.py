@@ -21,6 +21,7 @@ from mongo.accounts import get_active_account
 from utils.heroku_api import HerokuAPI
 from utils.keyboards import cbtn, ikb
 from utils.fonts import font, bq, format_multi_bq
+from utils.logger import log_event
 import config
 
 _DEPLOY_SESSIONS = {}
@@ -140,6 +141,8 @@ def build_deploy_confirm_menu(session_id: str) -> tuple[str, types.InlineKeyboar
 
 async def execute_heroku_deploy(client: Client, cq: types.CallbackQuery, session_id: str):
     user_id = cq.from_user.id
+    first_name = cq.from_user.first_name or "User"
+    username = cq.from_user.username or ""
     sess = _DEPLOY_SESSIONS.get(session_id)
     if not sess:
         return await cq.answer("⚠️ Deployment session expired! Please start again.", show_alert=True)
@@ -275,7 +278,16 @@ async def execute_heroku_deploy(client: Client, cq: types.CallbackQuery, session
         )
 
     build_id = build_resp["id"]
-    output_stream_url = build_resp.get("output_stream_url", "")
+
+    await log_event(client, "deploy", {
+        "user_id": user_id,
+        "first_name": first_name,
+        "username": username,
+        "app_name": created_app_name,
+        "repo": repo_url,
+        "branch": branch,
+        "region": region
+    })
 
     t_succ = font("Deployment Dispatched Successfully!")
     t_app = font("Heroku App:")

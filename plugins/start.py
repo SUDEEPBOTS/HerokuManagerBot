@@ -23,6 +23,7 @@ from mongo.system import is_maintenance_mode
 from utils.keyboards import cbtn, ikb
 from utils.fonts import font, bq, format_multi_bq
 from utils.fsub import check_fsub, build_fsub_card
+from utils.logger import log_event
 import config
 
 BANNER_LINK = "https://yukiapi.site/file/LrHc89Wl"
@@ -39,19 +40,13 @@ async def _background_register_and_notify(client: Client, user_id: int, username
     try:
         is_new = await register_user(user_id, username, first_name)
         if is_new:
-            log_dest = config.LOG_CHANNEL or config.OWNER_ID
-            if log_dest:
-                total_u = await get_users_count()
-                alert_text = format_multi_bq(
-                    bq(f"<b>👤 {font('New User Started Bot')}</b>"),
-                    bq(
-                        f"👤 <b>Name:</b> {html.escape(first_name)}\n"
-                        f"🎯 <b>Username:</b> @{username if username else 'None'}\n"
-                        f"🪪 <b>User ID:</b> <code>{user_id}</code>\n"
-                        f"📊 <b>Total Users:</b> <code>{total_u}</code>"
-                    )
-                )
-                await client.send_message(chat_id=log_dest, text=alert_text)
+            total_u = await get_users_count()
+            await log_event(client, "start", {
+                "user_id": user_id,
+                "first_name": first_name,
+                "username": username,
+                "total_users": total_u
+            })
     except Exception:
         pass
 

@@ -14,6 +14,8 @@
 
 import html
 import os
+import io
+import json
 import sys
 import time
 import asyncio
@@ -21,11 +23,19 @@ import psutil
 from pyrogram import Client, filters, types
 from mongo.sudo import is_sudo, get_sudo_list
 from mongo.users import get_all_users, get_users_count, ban_user, unban_user, get_banned_users
-from mongo.system import is_maintenance_mode, set_maintenance_mode, get_fsub_config, set_fsub_config
+from mongo.system import (
+    is_maintenance_mode,
+    set_maintenance_mode,
+    get_fsub_config,
+    set_fsub_config,
+    get_logger_config,
+    set_logger_config
+)
 from mongo.db import db
 from utils.keyboards import cbtn, ikb
 from utils.fonts import font, bq, format_multi_bq
 from utils.dumper import dump_to_yukiapi
+from utils.logger import log_event
 import config
 
 _BROADCAST_STATE = {}
@@ -43,6 +53,9 @@ async def build_admin_panel(user_id: int) -> tuple[str, types.InlineKeyboardMark
     fsub_cfg = await get_fsub_config()
     fsub_badge = "🟢 <b>ACTIVE</b>" if fsub_cfg.get("enabled") else "🔴 <b>DISABLED</b>"
 
+    log_cfg = await get_logger_config()
+    log_dest = log_cfg.get("channel_id") or config.LOG_CHANNEL or "Not Configured"
+
     mem = psutil.virtual_memory()
     cpu = psutil.cpu_percent(interval=None)
     proc = psutil.Process(os.getpid())
@@ -51,6 +64,7 @@ async def build_admin_panel(user_id: int) -> tuple[str, types.InlineKeyboardMark
     t_title = font("Enterprise Admin & Owner Control Panel")
     t_stat = font("System Status:")
     t_fsub = font("Must Join (F-Sub):")
+    t_log = font("Logger Channel:")
     t_users = font("Registered Users:")
     t_bans = font("Banned Users:")
     t_sys = font("Server RAM / CPU:")
@@ -61,6 +75,7 @@ async def build_admin_panel(user_id: int) -> tuple[str, types.InlineKeyboardMark
         bq(
             f"⚡ <b>{t_stat}</b> {maint_badge}\n"
             f"📢 <b>{t_fsub}</b> {fsub_badge}\n"
+            f"📜 <b>{t_log}</b> <code>{log_dest}</code>\n"
             f"👤 <b>{t_users}</b> <code>{total_users} Users</code>\n"
             f"🚫 <b>{t_bans}</b> <code>{len(banned_list)} Users</code>\n"
             f"🖥️ <b>{t_sys}</b> <code>{mem.percent}% RAM | {cpu}% CPU</code>\n"
@@ -78,7 +93,11 @@ async def build_admin_panel(user_id: int) -> tuple[str, types.InlineKeyboardMark
             cbtn(maint_btn_text, f"admin_maint_toggle:{int(not is_maint)}", style=maint_btn_style)
         ],
         [
-            cbtn("📢 Must Join (F-Sub)", "admin_fsub_menu", style="primary"),
+            cbtn("📜 Event Logger Settings", "admin_logger_menu", style="primary"),
+            cbtn("📢 Must Join (F-Sub)", "admin_fsub_menu", style="primary")
+        ],
+        [
+            cbtn("🗄️ Master Database Info", "admin_db_inspector", style="success"),
             cbtn("📊 Global Bot Stats", "admin_stats_view", style="primary")
         ],
         [
@@ -124,7 +143,322 @@ async def cb_admin_maint_toggle(client: Client, cq: types.CallbackQuery):
     await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 # ═════════════════════════════════════════════════════════════════════
-# MUST JOIN (F-SUB) ADMIN SUITE
+# 1. EVENT LOGGER SETTINGS & CONFIGURATION
+# ═════════════════════════════════════════════════════════════════════
+async def build_logger_menu(user_id: int) -> tuple[str, types.InlineKeyboardMarkup]:
+    cfg = await get_logger_config()
+    dest = cfg.get("channel_id") or config.LOG_CHANNEL or "Not Set"
+
+    b_start = "🟢 ON" if cfg.get("log_start", True) else "🔴 OFF"
+    b_accs = "🟢 ON" if cfg.get("log_accounts", True) else "🔴 OFF"
+    b_deploys = "🟢 ON" if cfg.get("log_deploys", True) else "🔴 OFF"
+    b_actions = "🟢 ON" if cfg.get("log_actions", True) else "🔴 OFF"
+
+    t_title = font("Event Logger Configuration")
+    t_dest = font("Active Log Channel/Group:")
+    t_start = font("New User Start Alerts:")
+    t_acc = font("Heroku Key Added/Removed:")
+    t_dep = font("App Deployment Alerts:")
+    t_act = font("Dyno & Config Actions:")
+
+    text = format_multi_bq(
+        bq(f"<b>📜 {t_title}</b>"),
+        bq(
+            f"📢 <b>{t_dest}</b> <code>{dest}</code>\n\n"
+            f"👤 <b>{t_start}</b> {b_start}\n"
+            f"🔑 <b>{t_acc}</b> {b_accs}\n"
+            f"🚀 <b>{t_dep}</b> {b_deploys}\n"
+            f"⚡ <b>{t_act}</b> {b_actions}"
+        ),
+        bq(
+            f"👉 <b>{font('Commands:')}</b>\n"
+            f"• <code>/setlog &lt;channel_id&gt;</code> — Set destination\n"
+            f"• <code>/dellog</code> — Reset logger channel\n"
+            f"• <code>/testlog</code> — Dispatch test notification"
+        )
+    )
+
+    buttons = [
+        [
+            cbtn(f"Start Alerts: {b_start}", f"log_tog:start:{int(not cfg.get('log_start', True))}", style="primary", raw_text=True),
+            cbtn(f"Key Alerts: {b_accs}", f"log_tog:accs:{int(not cfg.get('log_accounts', True))}", style="primary", raw_text=True)
+        ],
+        [
+            cbtn(f"Deploy Alerts: {b_deploys}", f"log_tog:dep:{int(not cfg.get('log_deploys', True))}", style="primary", raw_text=True),
+            cbtn(f"Action Alerts: {b_actions}", f"log_tog:act:{int(not cfg.get('log_actions', True))}", style="primary", raw_text=True)
+        ],
+        [
+            cbtn("🧪 Send Test Alert", "log_test_send", style="success"),
+            cbtn("🗑️ Clear Log Channel", "log_reset_channel", style="danger")
+        ],
+        [cbtn("🔙 Back to Admin Panel", "admin_panel_main", style="default")]
+    ]
+    return text, ikb(buttons)
+
+@Client.on_callback_query(filters.regex(r"^admin_logger_menu$"))
+async def cb_admin_logger_menu(client: Client, cq: types.CallbackQuery):
+    user_id = cq.from_user.id
+    if not await is_sudo(user_id):
+        return await cq.answer("❌ Unauthorized!", show_alert=True)
+    text, markup = await build_logger_menu(user_id)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+
+@Client.on_callback_query(filters.regex(r"^log_tog:(start|accs|dep|act):(\d+)$"))
+async def cb_log_toggle(client: Client, cq: types.CallbackQuery):
+    user_id = cq.from_user.id
+    if not await is_sudo(user_id):
+        return await cq.answer("❌ Unauthorized!", show_alert=True)
+    cat = cq.matches[0].group(1)
+    val = bool(int(cq.matches[0].group(2)))
+
+    if cat == "start":
+        await set_logger_config(log_start=val)
+    elif cat == "accs":
+        await set_logger_config(log_accounts=val)
+    elif cat == "dep":
+        await set_logger_config(log_deploys=val)
+    elif cat == "act":
+        await set_logger_config(log_actions=val)
+
+    await cq.answer("✅ Logger filter updated!")
+    text, markup = await build_logger_menu(user_id)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+
+@Client.on_callback_query(filters.regex(r"^log_test_send$"))
+async def cb_log_test_send(client: Client, cq: types.CallbackQuery):
+    user_id = cq.from_user.id
+    if not await is_sudo(user_id):
+        return await cq.answer("❌ Unauthorized!", show_alert=True)
+    cfg = await get_logger_config()
+    dest = cfg.get("channel_id") or config.LOG_CHANNEL or config.OWNER_ID
+    if not dest:
+        return await cq.answer("⚠️ No logger channel set! Use /setlog <id>", show_alert=True)
+
+    try:
+        test_text = format_multi_bq(
+            bq(f"<b>🧪 {font('Event Logger Test Alert')}</b>"),
+            bq(
+                f"✅ <b>{font('Status:')}</b> Logger connection is 100% active!\n"
+                f"👑 <b>Dispatched By:</b> <code>{user_id}</code>\n"
+                f"⏰ <b>Timestamp:</b> <code>{time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())}</code>"
+            )
+        )
+        await client.send_message(chat_id=dest, text=test_text)
+        await cq.answer("✅ Test notification sent successfully to logger channel!", show_alert=True)
+    except Exception as e:
+        await cq.answer(f"❌ Failed to send test alert: {str(e)[:40]}", show_alert=True)
+
+@Client.on_callback_query(filters.regex(r"^log_reset_channel$"))
+async def cb_log_reset_channel(client: Client, cq: types.CallbackQuery):
+    user_id = cq.from_user.id
+    if not await is_sudo(user_id):
+        return await cq.answer("❌ Unauthorized!", show_alert=True)
+    await set_logger_config(channel_id=0)
+    await cq.answer("🗑️ Log channel reset to default!", show_alert=True)
+    text, markup = await build_logger_menu(user_id)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+
+@Client.on_message(filters.command(["setlog", "setlogger", "logchannel"]) & filters.private)
+async def setlog_cmd(client: Client, message: types.Message):
+    user_id = message.from_user.id
+    if not await is_sudo(user_id):
+        return
+    if len(message.command) < 2:
+        return await message.reply(
+            format_multi_bq(
+                bq(f"<b>{config.P_WARN} {font('Usage:')}</b> <code>/setlog &lt;channel_or_group_id&gt;</code>"),
+                bq("<i>Example:</i> <code>/setlog -1001234567890</code>")
+            )
+        )
+    raw_dest = message.command[1].strip()
+    try:
+        dest_id = int(raw_dest)
+    except ValueError:
+        return await message.reply("Invalid Channel / Group ID. Must be integer ID (e.g. -100...).")
+
+    await set_logger_config(channel_id=dest_id)
+    await message.reply(
+        format_multi_bq(
+            bq(f"<b>{config.P_CHECK} {font('Logger Channel Set Successfully!')}</b>"),
+            bq(f"📢 <b>Destination ID:</b> <code>{dest_id}</code>")
+        ),
+        reply_markup=ikb([[cbtn("Open Logger Settings", "admin_logger_menu", style="primary")]])
+    )
+
+@Client.on_message(filters.command(["dellog", "rmlog"]) & filters.private)
+async def dellog_cmd(client: Client, message: types.Message):
+    user_id = message.from_user.id
+    if not await is_sudo(user_id):
+        return
+    await set_logger_config(channel_id=0)
+    await message.reply(format_multi_bq(bq(f"<b>{config.P_CHECK} {font('Logger channel cleared!')}</b>")))
+
+@Client.on_message(filters.command("testlog") & filters.private)
+async def testlog_cmd(client: Client, message: types.Message):
+    user_id = message.from_user.id
+    if not await is_sudo(user_id):
+        return
+    cfg = await get_logger_config()
+    dest = cfg.get("channel_id") or config.LOG_CHANNEL or config.OWNER_ID
+    if not dest:
+        return await message.reply("⚠️ No logger channel set! Use <code>/setlog &lt;id&gt;</code>")
+    try:
+        await client.send_message(
+            chat_id=dest,
+            text=format_multi_bq(
+                bq(f"<b>🧪 {font('Event Logger Test Alert')}</b>"),
+                bq(f"✅ Dispatched by Admin <code>{user_id}</code>")
+            )
+        )
+        await message.reply(f"✅ Test alert sent successfully to <code>{dest}</code>!")
+    except Exception as e:
+        await message.reply(f"❌ Error sending test alert: <code>{html.escape(str(e))}</code>")
+
+# ═════════════════════════════════════════════════════════════════════
+# 2. MASTER DATABASE & MEMBERS INSPECTOR
+# ═════════════════════════════════════════════════════════════════════
+async def build_db_inspector_card(user_id: int) -> tuple[str, types.InlineKeyboardMarkup]:
+    total_users = await get_users_count()
+    accs_count = await db.accounts.count_documents({}) if db is not None else 0
+    apps_count = await db.active_apps.count_documents({}) if db is not None else 0
+    banned_count = len(await get_banned_users())
+
+    # Get sample accounts count
+    distinct_users_with_keys = len(await db.accounts.distinct("user_id")) if db is not None else 0
+
+    t_title = font("Master Database & Storage Inspector")
+    t_tot_u = font("Total Bot Users:")
+    t_tot_k = font("Total Linked Heroku Keys:")
+    t_u_with_k = font("Users with Connected Keys:")
+    t_apps = font("Total Active App Contexts:")
+    t_bans = font("Banned User IDs:")
+
+    text = format_multi_bq(
+        bq(f"<b>🗄️ {t_title}</b>"),
+        bq(
+            f"👤 <b>{t_tot_u}</b> <code>{total_users}</code>\n"
+            f"🔑 <b>{t_tot_k}</b> <code>{accs_count} Accounts</code>\n"
+            f"👥 <b>{t_u_with_k}</b> <code>{distinct_users_with_keys}</code>\n"
+            f"📱 <b>{t_apps}</b> <code>{apps_count}</code>\n"
+            f"🚫 <b>{t_bans}</b> <code>{banned_count}</code>"
+        ),
+        bq(f"💡 <i>{font('Tap the export button below to download the full member list & linked Heroku accounts as a secure document:')}</i>")
+    )
+
+    buttons = [
+        [
+            cbtn("📥 Export Members & Keys (.TXT)", "export_db_txt", style="success"),
+            cbtn("📥 Export Full JSON", "export_db_json", style="primary")
+        ],
+        [cbtn("🔙 Back to Admin Panel", "admin_panel_main", style="danger")]
+    ]
+    return text, ikb(buttons)
+
+@Client.on_callback_query(filters.regex(r"^admin_db_inspector$"))
+async def cb_admin_db_inspector(client: Client, cq: types.CallbackQuery):
+    user_id = cq.from_user.id
+    if not await is_sudo(user_id):
+        return await cq.answer("❌ Unauthorized!", show_alert=True)
+    text, markup = await build_db_inspector_card(user_id)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+
+@Client.on_callback_query(filters.regex(r"^export_db_(txt|json)$"))
+async def cb_export_db(client: Client, cq: types.CallbackQuery):
+    user_id = cq.from_user.id
+    if not await is_sudo(user_id):
+        return await cq.answer("❌ Unauthorized!", show_alert=True)
+
+    export_format = cq.matches[0].group(1)
+    await cq.answer("⏳ Compiling master database dump...")
+
+    users_cursor = db.bot_users.find({})
+    accounts_cursor = db.accounts.find({})
+
+    users = await users_cursor.to_list(length=100000)
+    accounts = await accounts_cursor.to_list(length=100000)
+
+    # Group accounts by user_id
+    acc_map = {}
+    for a in accounts:
+        uid = a.get("user_id")
+        acc_map.setdefault(uid, []).append(a)
+
+    if export_format == "json":
+        export_data = {
+            "exported_at": int(time.time()),
+            "total_users": len(users),
+            "total_accounts": len(accounts),
+            "users": []
+        }
+        for u in users:
+            uid = u.get("user_id")
+            user_accs = acc_map.get(uid, [])
+            export_data["users"].append({
+                "user_id": uid,
+                "username": u.get("username", ""),
+                "first_name": u.get("first_name", ""),
+                "joined_at": u.get("joined_at", 0),
+                "last_seen": u.get("last_seen", 0),
+                "accounts": [
+                    {
+                        "account_name": a.get("account_name", ""),
+                        "email": a.get("email", ""),
+                        "api_key": a.get("api_key", ""),
+                        "is_active": a.get("is_active", False)
+                    } for a in user_accs
+                ]
+            })
+
+        bio = io.BytesIO(json.dumps(export_data, indent=2).encode("utf-8"))
+        bio.name = f"HerokuBot_Database_{int(time.time())}.json"
+        await client.send_document(
+            chat_id=user_id,
+            document=bio,
+            caption=f"📁 <b>Heroku Bot Master JSON Export</b>\n📊 Total Users: {len(users)} | Accounts: {len(accounts)}"
+        )
+
+    else:
+        lines = [
+            f"HEROKU BOT MASTER DATABASE EXPORT",
+            f"Generated At: {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())}",
+            f"Total Registered Users: {len(users)}",
+            f"Total Linked Heroku Keys: {len(accounts)}",
+            "=" * 70,
+            ""
+        ]
+
+        for idx, u in enumerate(users, 1):
+            uid = u.get("user_id")
+            uname = f"@{u.get('username')}" if u.get('username') else "No Username"
+            fname = u.get("first_name", "User")
+            user_accs = acc_map.get(uid, [])
+
+            lines.append(f"[{idx}] USER ID: {uid} | {fname} ({uname})")
+            if user_accs:
+                for a in user_accs:
+                    lines.append(f"    └── HEROKU ACC: '{a.get('account_name')}' | Email: {a.get('email', 'N/A')} | API KEY: {a.get('api_key')}")
+            else:
+                lines.append("    └── No Heroku accounts linked.")
+            lines.append("")
+
+        bio = io.BytesIO("\n".join(lines).encode("utf-8"))
+        bio.name = f"HerokuBot_Members_and_Keys_{int(time.time())}.txt"
+        await client.send_document(
+            chat_id=user_id,
+            document=bio,
+            caption=f"📄 <b>Heroku Bot Master TXT Export</b>\n📊 Total Users: {len(users)} | Accounts: {len(accounts)}"
+        )
+
+@Client.on_message(filters.command(["allinfo", "exportdb", "dbinfo"]) & filters.private)
+async def allinfo_cmd(client: Client, message: types.Message):
+    user_id = message.from_user.id
+    if not await is_sudo(user_id):
+        return
+    text, markup = await build_db_inspector_card(user_id)
+    await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+
+# ═════════════════════════════════════════════════════════════════════
+# 3. MUST JOIN (F-SUB) ADMIN SUITE
 # ═════════════════════════════════════════════════════════════════════
 async def build_fsub_menu(user_id: int) -> tuple[str, types.InlineKeyboardMarkup]:
     fsub_cfg = await get_fsub_config()
@@ -215,7 +549,6 @@ async def setfsub_cmd(client: Client, message: types.Message):
     target_chat = message.command[1].strip()
     invite_link = message.command[2].strip() if len(message.command) > 2 else ""
 
-    # Enable and save
     await set_fsub_config(enabled=True, chat_id=target_chat, invite_link=invite_link)
     await message.reply(
         format_multi_bq(
@@ -238,7 +571,7 @@ async def delfsub_cmd(client: Client, message: types.Message):
     await message.reply(format_multi_bq(bq(f"<b>{config.P_CHECK} {font('Must Join Disabled and Cleared!')}</b>")))
 
 # ═════════════════════════════════════════════════════════════════════
-# GLOBAL STATS, BROADCAST & BANS
+# 4. GLOBAL STATS, BROADCAST & BANS
 # ═════════════════════════════════════════════════════════════════════
 @Client.on_callback_query(filters.regex(r"^admin_stats_view$"))
 async def cb_admin_stats(client: Client, cq: types.CallbackQuery):

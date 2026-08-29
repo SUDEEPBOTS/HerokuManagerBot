@@ -79,3 +79,69 @@ async def set_fsub_config(enabled: bool, chat_id: str = None, invite_link: str =
         return True
     except Exception:
         return False
+
+async def get_logger_config() -> dict:
+    cached = get_cache("sys:logger_cfg")
+    if cached is not None:
+        return cached
+    if db is None:
+        return {
+            "channel_id": config.LOG_CHANNEL or 0,
+            "log_start": True,
+            "log_accounts": True,
+            "log_deploys": True,
+            "log_actions": True
+        }
+    try:
+        doc = await db.system_config.find_one({"key": "logger_config"})
+        res = doc.get("value", {}) if doc else {}
+        defaults = {
+            "channel_id": config.LOG_CHANNEL or 0,
+            "log_start": True,
+            "log_accounts": True,
+            "log_deploys": True,
+            "log_actions": True
+        }
+        defaults.update(res)
+        set_cache("sys:logger_cfg", defaults, ttl=60)
+        return defaults
+    except Exception:
+        return {
+            "channel_id": config.LOG_CHANNEL or 0,
+            "log_start": True,
+            "log_accounts": True,
+            "log_deploys": True,
+            "log_actions": True
+        }
+
+async def set_logger_config(
+    channel_id: int = None,
+    log_start: bool = None,
+    log_accounts: bool = None,
+    log_deploys: bool = None,
+    log_actions: bool = None
+) -> bool:
+    if db is None:
+        return False
+    try:
+        cur = await get_logger_config()
+        if channel_id is not None:
+            cur["channel_id"] = channel_id
+        if log_start is not None:
+            cur["log_start"] = log_start
+        if log_accounts is not None:
+            cur["log_accounts"] = log_accounts
+        if log_deploys is not None:
+            cur["log_deploys"] = log_deploys
+        if log_actions is not None:
+            cur["log_actions"] = log_actions
+
+        await db.system_config.update_one(
+            {"key": "logger_config"},
+            {"$set": {"value": cur}},
+            upsert=True
+        )
+        invalidate_cache("sys:logger_cfg")
+        return True
+    except Exception:
+        return False
