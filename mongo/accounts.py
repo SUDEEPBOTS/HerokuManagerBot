@@ -1,3 +1,17 @@
+# ═════════════════════════════════════════════════════════════════════
+# Copyright (c) 2026 @SUDEEPBOTS <HellfireDevs>
+# Location: Delhi / Noida
+#
+# All rights reserved.
+# This code is the intellectual property of SUDEEPBOTS.
+#
+# Licensed under the MIT License:
+# - Permission is hereby granted to inspect, learn, and submit improvements.
+# - Commercial redistribution or claiming as own without permission is prohibited.
+#
+# Contact: sudeepgithub@gmail.com | Telegram: @sivamXpruff
+# ═════════════════════════════════════════════════════════════════════
+
 import logging
 from mongo.db import db
 from utils.cache import get_cache, set_cache, invalidate_cache
