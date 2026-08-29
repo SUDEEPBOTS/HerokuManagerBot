@@ -65,45 +65,48 @@ async def get_main_dashboard(user_id: int) -> tuple[str, types.InlineKeyboardMar
 
     app_display = f"<code>{html.escape(active_app)}</code>" if active_app else f"<i>{font('None (Select from Apps)')}</i>"
 
-    t_title = font("Heroku Manager Bot")
+    t_title = font("Heroku Cloud Controller")
+    t_sub = font("Enterprise Multi-Account Dyno & Log Engine")
     t_user = font("User ID:")
     t_acc = font("Active Account:")
     t_app = font("Active App:")
-    t_total = font("Total Accounts:")
-    t_desc = font("Control your Heroku dynos, real-time logplex streams, environment variables, and 1-click deployments directly from Telegram!")
+    t_total = font("Connected Accounts:")
+    t_engine = font("Core Engine:")
+    t_desc = font("Real-time dyno scaling, live logplex streaming, GitHub 1-click deploys, config vars management, and live 2FA OTPs directly from Telegram!")
 
     body = format_multi_bq(
-        bq(f"<b>{config.P_HEROKU} {t_title}</b>"),
+        bq(f"<b>⚡ {t_title}</b>\n<i>{t_sub}</i>"),
         bq(
             f"👤 <b>{t_user}</b> <code>{user_id}</code>\n"
             f"🔑 <b>{t_acc}</b> {acc_display}\n"
             f"📱 <b>{t_app}</b> {app_display}\n"
-            f"📊 <b>{t_total}</b> <code>{len(all_accs)}</code>",
+            f"📊 <b>{t_total}</b> <code>{len(all_accs)} Linked</code>\n"
+            f"🐹 <b>{t_engine}</b> <code>🟢 Optimal (Golang Native)</code>",
             expandable=True
         ),
-        bq(f"⚡ <i>{t_desc}</i>")
+        bq(f"🚀 <i>{t_desc}</i>")
     )
 
     text = f"<a href='{BANNER_LINK}'>&#8203;</a>{body}"
 
     buttons = [
         [
-            cbtn("Apps List", "apps_list:1", style="primary"),
-            cbtn("Quick Deploy", "quick_deploy", style="success")
+            cbtn(f"📱 {font('Apps Manager')}", "apps_list:1", style="primary", raw_text=True),
+            cbtn(f"🚀 {font('Quick Deploy')}", "quick_deploy", style="success", raw_text=True)
         ],
         [
-            cbtn("2FA OTP Generator", "twofa_prompt", style="success"),
-            cbtn("Quota Info", "account_quota", style="primary")
+            cbtn(f"🔐 {font('2FA Authenticator')}", "twofa_prompt", style="success", raw_text=True),
+            cbtn(f"📊 {font('Dyno Quota')}", "account_quota", style="primary", raw_text=True)
         ],
         [
-            cbtn("Settings", "settings_main", style="primary"),
-            cbtn("Help & Commands", "help_main_grid", style="default")
+            cbtn(f"⚙️ {font('Settings')}", "settings_main", style="primary", raw_text=True),
+            cbtn(f"❓ {font('Help & Commands')}", "help_main_grid", style="default", raw_text=True)
         ]
     ]
 
     if is_admin:
         buttons.append([
-            cbtn("👑 Admin Control Panel", "admin_panel_main", style="danger")
+            cbtn(f"👑 {font('Admin Control Panel')}", "admin_panel_main", style="danger", raw_text=True)
         ])
 
     return text, ikb(buttons)
