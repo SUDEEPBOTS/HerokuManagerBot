@@ -17,137 +17,143 @@ from utils.keyboards import cbtn, ikb
 from utils.fonts import font, bq, format_multi_bq
 import config
 
-GUIDE_PAGES = [
-    {
-        "title": "Getting Started: Link Your Heroku Account",
+GUIDE_CHAPTERS = {
+    "account": {
+        "title": "Getting Started: Link Heroku Account",
         "icon": "🔑",
+        "btn_title": "Account Setup",
         "content": (
             "1️⃣ <b>Get your Heroku API Key:</b>\n"
             "• Open <a href='https://dashboard.heroku.com/account'>https://dashboard.heroku.com/account</a> in your browser.\n"
-            "• Scroll down to <b>API Key</b> and click <b>Reveal</b>, then copy the key.\n\n"
-            "2️⃣ <b>Link it to HerokuBot:</b>\n"
-            "• Send: <code>/addacc MyAccount HRKU-xxxx-xxxx-xxxx</code>\n"
-            "• Or click <b>Settings</b> ➡️ <b>Accounts</b> ➡️ <b>➕ Add Heroku Account</b>.\n\n"
-            "3️⃣ <b>Multi-Account Support:</b>\n"
-            "• You can connect unlimited Heroku accounts and switch between them anytime!"
+            "• Scroll down to <b>API Key</b> section ➡️ Click <b>Reveal</b> (or <b>Regenerate API Key</b>).\n"
+            "• Copy the revealed key.\n\n"
+            "2️⃣ <b>Link Key to HerokuBot:</b>\n"
+            "• Send: <code>/addacc &lt;AccountName&gt; &lt;API_KEY&gt;</code>\n"
+            "• <i>Example:</i> <code>/addacc MainAccount HRKU-xxxx...</code>\n"
+            "• Or simply send your API key directly in this chat!\n\n"
+            "3️⃣ <b>Multi-Account Management:</b>\n"
+            "• You can connect multiple Heroku accounts and switch between them anytime via <code>/accounts</code>."
         )
     },
-    {
-        "title": "1-Click GitHub Repository Deployments",
+    "deploy": {
+        "title": "1-Click GitHub & ZIP Deployments",
         "icon": "🚀",
+        "btn_title": "Deploy Guide",
         "content": (
-            "1️⃣ <b>Deploying Popular Bots (Music, Userbot, FileStore):</b>\n"
+            "1️⃣ <b>Pre-Configured GitHub Bots:</b>\n"
             "• Click <b>Quick Deploy</b> on the main dashboard.\n"
-            "• Select any pre-configured template like YukkiMusic or FileSharingBot.\n\n"
-            "2️⃣ <b>Deploying Custom GitHub URLs:</b>\n"
+            "• Select from 12+ popular bots (Yukki Music, FileSharing, Userbot, Session Gen, AI Bot).\n\n"
+            "2️⃣ <b>Deploy Custom GitHub URLs:</b>\n"
             "• Send: <code>/deploy https://github.com/User/Repo [AppName]</code>\n"
-            "• Or tap <b>Deploy Custom GitHub URL</b> and send your repo link.\n\n"
-            "3️⃣ <b>Automatic Build & Dyno Startup:</b>\n"
-            "• The bot automatically provisions the Heroku container, downloads the code tarball, compiles buildpacks, and spins up dynos!"
+            "• Or click <b>Custom Git URL</b> and send the link.\n\n"
+            "3️⃣ <b>Deploy Private ZIP Archives:</b>\n"
+            "• Send your private bot <code>.zip</code> or <code>.tar.gz</code> code file directly to the bot.\n"
+            "• The bot converts it in memory, uploads to S3, and triggers the build engine!"
         )
     },
-    {
+    "dynos": {
         "title": "Dyno Control, Scaling & Metrics",
         "icon": "⚡",
+        "btn_title": "Dyno Control",
         "content": (
-            "1️⃣ <b>Restarting Broken / Stuck Apps:</b>\n"
-            "• Send: <code>/restart &lt;app_name&gt;</code> to restart all dynos instantly.\n\n"
-            "2️⃣ <b>Turning Dynos ON or OFF (Scaling):</b>\n"
+            "1️⃣ <b>Restarting Apps:</b>\n"
+            "• Send: <code>/restart &lt;app_name&gt;</code> to restart all dynos in 3 seconds.\n\n"
+            "2️⃣ <b>Scaling Dynos ON / OFF:</b>\n"
             "• Turn Worker ON: <code>/scale &lt;app&gt; 1 worker</code>\n"
             "• Turn Worker OFF: <code>/scale &lt;app&gt; 0 worker</code>\n"
-            "• Web Dyno: <code>/scale &lt;app&gt; 1 web</code>\n\n"
-            "3️⃣ <b>Visual CPU & RAM Metrics:</b>\n"
-            "• Send: <code>/metrics &lt;app_name&gt;</code> to see live graphical resource utilization!"
+            "• Web Process: <code>/scale &lt;app&gt; 1 web</code>\n\n"
+            "3️⃣ <b>Live Visual Resource Metrics:</b>\n"
+            "• Send: <code>/metrics &lt;app_name&gt;</code> to view real-time RAM & CPU load graphs."
         )
     },
-    {
+    "logs": {
         "title": "Real-Time Live Logs & Crash Dumps",
         "icon": "📋",
+        "btn_title": "Logs & Drains",
         "content": (
             "1️⃣ <b>Stream Live Logplex Output:</b>\n"
-            "• Send: <code>/logs &lt;app_name&gt;</code> to view real-time terminal output.\n\n"
-            "2️⃣ <b>Share Logs with Developers (Web Link):</b>\n"
-            "• Click <b>Dump Logs</b> to push 1000 lines to a secure dark-paste link on YukiAPI.\n\n"
+            "• Send: <code>/logs &lt;app_name&gt;</code> to view real-time terminal runtime logs.\n\n"
+            "2️⃣ <b>Share Logs via Web Paste:</b>\n"
+            "• Click <b>Dump Logs</b> to push 1000 lines to a secure dark-paste web link on YukiAPI.\n\n"
             "3️⃣ <b>Download Full .LOG File:</b>\n"
             "• Click <b>Send as .LOG</b> to receive raw log files directly in Telegram.\n\n"
-            "4️⃣ <b>Crashes & Errors Filter:</b>\n"
-            "• Tap <b>Errors Only</b> to filter out noise and isolate tracebacks."
+            "4️⃣ <b>Crashes & Error Isolation:</b>\n"
+            "• Tap <b>Errors Only</b> to filter out system noise and isolate stack tracebacks."
         )
     },
-    {
-        "title": "Config Vars (Environment Variables) & Backups",
+    "vars": {
+        "title": "Config Vars (.ENV) & Backups",
         "icon": "⚙️",
+        "btn_title": "Config (.ENV)",
         "content": (
-            "1️⃣ <b>View & Search Variables:</b>\n"
-            "• Send: <code>/vars &lt;app_name&gt;</code> to view paginated environment variables.\n\n"
-            "2️⃣ <b>Add or Update Variables:</b>\n"
+            "1️⃣ <b>View & Manage Variables:</b>\n"
+            "• Send: <code>/vars &lt;app_name&gt;</code> to browse paginated config variables.\n\n"
+            "2️⃣ <b>Set or Update Variable:</b>\n"
             "• Send: <code>/setvar &lt;app&gt; BOT_TOKEN 123456:ABC...</code>\n\n"
-            "3️⃣ <b>Delete Variables:</b>\n"
+            "3️⃣ <b>Delete Variable:</b>\n"
             "• Send: <code>/delvar &lt;app&gt; OLD_KEY</code>\n\n"
-            "4️⃣ <b>1-Click .ENV & JSON Backup:</b>\n"
-            "• Export a full encrypted backup of all config variables with 1 click!"
+            "4️⃣ <b>Encrypted Backup Export:</b>\n"
+            "• Send <code>/backup &lt;app&gt;</code> to download a full encrypted JSON & .env backup archive."
         )
     },
-    {
-        "title": "2FA Authenticator OTP & QR Scanner",
+    "twofa": {
+        "title": "2FA Authenticator & QR Scanner",
         "icon": "🔐",
+        "btn_title": "2FA & Tools",
         "content": (
-            "1️⃣ <b>Scan QR Codes Automatically:</b>\n"
+            "1️⃣ <b>Scan QR Code Screenshot:</b>\n"
             "• Screenshot any 2FA QR code from Heroku, Google, or GitHub and send it here.\n"
-            "• Bot extracts the secret and generates your 6-digit live OTP instantly!\n\n"
-            "2️⃣ <b>Manual Key Generation:</b>\n"
+            "• The bot scans the image and generates your 6-digit live OTP instantly!\n\n"
+            "2️⃣ <b>Manual Key OTP Generation:</b>\n"
             "• Send: <code>/2fa JBSWY3DPEHPK3PXP</code> for instant live OTP.\n\n"
-            "3️⃣ <b>Save to Vault:</b>\n"
-            "• Bookmark your 2FA accounts to get 1-click codes without re-scanning!\n\n"
+            "3️⃣ <b>Multi-Account 2FA Vault:</b>\n"
+            "• Save your 2FA accounts to the Secure Vault for 1-click codes without re-scanning!\n\n"
             "4️⃣ <b>1-Tap Copy:</b>\n"
-            "• Tap the green copy button to paste the OTP directly into Heroku."
+            "• Tap the green copy button to paste the OTP code directly into Heroku."
         )
     }
-]
+}
 
-def build_guide_card(page_idx: int) -> tuple[str, types.InlineKeyboardMarkup]:
-    total_pages = len(GUIDE_PAGES)
-    current_page = max(1, min(page_idx, total_pages))
-    page_data = GUIDE_PAGES[current_page - 1]
-
+def build_guide_grid_menu() -> tuple[str, types.InlineKeyboardMarkup]:
     t_header = font("HerokuBot Complete User Walkthrough")
-    t_title = font(page_data["title"])
+    t_desc = font("Welcome to the User Guide! Select any chapter below to learn how to operate your Heroku cloud manager:")
 
     text = format_multi_bq(
         bq(f"<b>📖 {t_header}</b>"),
-        bq(f"{page_data['icon']} <b>{t_title}</b>\n\n" + page_data["content"], expandable=True),
-        bq(f"💡 <i>{font('Use the navigation buttons below to explore all chapters:')}</i>")
+        bq(f"💡 <i>{t_desc}</i>")
     )
 
-    prev_p = current_page - 1
-    next_p = current_page + 1
+    buttons = [
+        [
+            cbtn(f"🔑 {font('Account Setup')}", "guide_ch:account", style="primary", raw_text=True),
+            cbtn(f"🚀 {font('Deploy Guide')}", "guide_ch:deploy", style="primary", raw_text=True),
+            cbtn(f"⚡ {font('Dyno Control')}", "guide_ch:dynos", style="primary", raw_text=True)
+        ],
+        [
+            cbtn(f"📋 {font('Logs & Drains')}", "guide_ch:logs", style="primary", raw_text=True),
+            cbtn(f"⚙️ {font('Config (.ENV)')}", "guide_ch:vars", style="primary", raw_text=True),
+            cbtn(f"🔐 {font('2FA & Tools')}", "guide_ch:twofa", style="primary", raw_text=True)
+        ],
+        [
+            cbtn(f"❓ {font('Commands Help')}", "help_main_grid", style="success", raw_text=True),
+            cbtn(f"🔙 {font('Back to Dashboard')}", "dashboard_main", style="danger", raw_text=True)
+        ]
+    ]
+    return text, ikb(buttons)
 
-    nav_row = []
-    if prev_p >= 1:
-        nav_row.append(cbtn(f"⬅️ {font('Prev')}", f"guide_page:{prev_p}", style="primary", raw_text=True))
-    else:
-        nav_row.append(cbtn("⏹️", "noop", style="default", raw_text=True))
+def build_guide_chapter_card(ch_key: str) -> tuple[str, types.InlineKeyboardMarkup]:
+    ch_data = GUIDE_CHAPTERS.get(ch_key, GUIDE_CHAPTERS["account"])
+    t_title = font(ch_data["title"])
 
-    nav_row.append(cbtn(f"📄 {current_page}/{total_pages}", "noop", style="default", raw_text=True))
-
-    if next_p <= total_pages:
-        nav_row.append(cbtn(f"{font('Next')} ➡️", f"guide_page:{next_p}", style="primary", raw_text=True))
-    else:
-        nav_row.append(cbtn("⏹️", "noop", style="default", raw_text=True))
+    text = format_multi_bq(
+        bq(f"<b>{ch_data['icon']} {t_title}</b>"),
+        bq(ch_data["content"], expandable=True),
+        bq(f"💡 <i>{font('Use buttons below to return to the User Guide or Main Dashboard:')}</i>")
+    )
 
     buttons = [
-        nav_row,
         [
-            cbtn(f"📱 {font('Apps')}", "guide_page:1", style="primary", raw_text=True),
-            cbtn(f"🚀 {font('Deploy')}", "guide_page:2", style="primary", raw_text=True),
-            cbtn(f"⚡ {font('Dynos')}", "guide_page:3", style="primary", raw_text=True)
-        ],
-        [
-            cbtn(f"📋 {font('Logs')}", "guide_page:4", style="primary", raw_text=True),
-            cbtn(f"⚙️ {font('Vars')}", "guide_page:5", style="primary", raw_text=True),
-            cbtn(f"🔐 {font('2FA')}", "guide_page:6", style="primary", raw_text=True)
-        ],
-        [
+            cbtn(f"🔙 {font('Back to Guide Menu')}", "guide_main_grid", style="primary", raw_text=True),
             cbtn(f"🏠 {font('Main Dashboard')}", "dashboard_main", style="danger", raw_text=True)
         ]
     ]
@@ -155,7 +161,7 @@ def build_guide_card(page_idx: int) -> tuple[str, types.InlineKeyboardMarkup]:
 
 @Client.on_message(filters.command(["guide", "tutorial", "howtouse"]) & filters.private)
 async def guide_cmd(client: Client, message: types.Message):
-    text, markup = build_guide_card(1)
+    text, markup = build_guide_grid_menu()
     await client.send_message(
         chat_id=message.chat.id,
         text=text,
@@ -163,25 +169,30 @@ async def guide_cmd(client: Client, message: types.Message):
         link_preview_options=types.LinkPreviewOptions(is_disabled=True)
     )
 
+@Client.on_callback_query(filters.regex(r"^(guide_main_grid|guide_main|guide_page:1)$"))
+async def cb_guide_main_grid(client: Client, cq: types.CallbackQuery):
+    await cq.answer()
+    text, markup = build_guide_grid_menu()
+    try:
+        await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    except errors.MessageNotModified:
+        pass
+
+@Client.on_callback_query(filters.regex(r"^guide_ch:(.+)$"))
+async def cb_guide_chapter(client: Client, cq: types.CallbackQuery):
+    ch_key = cq.matches[0].group(1)
+    await cq.answer()
+    text, markup = build_guide_chapter_card(ch_key)
+    try:
+        await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    except errors.MessageNotModified:
+        pass
+
 @Client.on_callback_query(filters.regex(r"^guide_page:(\d+)$"))
-async def cb_guide_page(client: Client, cq: types.CallbackQuery):
-    page_idx = int(cq.matches[0].group(1))
+async def cb_guide_page_fallback(client: Client, cq: types.CallbackQuery):
     await cq.answer()
-    text, markup = build_guide_card(page_idx)
+    text, markup = build_guide_grid_menu()
     try:
         await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
     except errors.MessageNotModified:
         pass
-
-@Client.on_callback_query(filters.regex(r"^guide_main$"))
-async def cb_guide_main(client: Client, cq: types.CallbackQuery):
-    await cq.answer()
-    text, markup = build_guide_card(1)
-    try:
-        await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
-    except errors.MessageNotModified:
-        pass
-
-@Client.on_callback_query(filters.regex(r"^noop$"))
-async def cb_noop(client: Client, cq: types.CallbackQuery):
-    await cq.answer()

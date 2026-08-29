@@ -710,3 +710,7 @@ async def deploy_wizard_text_listener(client: Client, message: types.Message):
             )
 
     message.continue_propagation()
+
+@Client.on_callback_query(filters.regex(r"^noop$"))
+async def cb_noop(client: Client, cq: types.CallbackQuery):
+    await cq.answer()
