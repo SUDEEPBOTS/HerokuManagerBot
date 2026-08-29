@@ -17,6 +17,9 @@ import uuid
 import asyncio
 import aiohttp
 import math
+import io
+import zipfile
+import tarfile
 from pyrogram import Client, filters, types, errors
 from mongo.accounts import get_active_account
 from utils.heroku_api import HerokuAPI
@@ -124,15 +127,15 @@ def build_github_repos_page(page: int = 1, target_app: str = "") -> tuple[str, t
     start_idx = (cur_page - 1) * per_page
     page_items = GITHUB_CATALOGUE[start_idx:start_idx + per_page]
 
-    t_title = font("GitHub Repositories Catalogue")
-    t_desc = font("Select any pre-configured GitHub repository below to deploy directly to Heroku with 1 click:")
+    t_title = font("Deployment Engine & Repositories")
+    t_desc = font("Select any pre-configured GitHub repository below, upload a private ZIP file, or deploy custom git URL:")
 
     app_banner = f"\n📱 <b>{font('Target App:')}</b> <code>{target_app}</code>" if target_app else ""
 
     text = format_multi_bq(
-        bq(f"<b>🐙 {t_title}</b>{app_banner}"),
+        bq(f"<b>🚀 {t_title}</b>{app_banner}"),
         bq(f"💡 <i>{t_desc}</i>"),
-        bq(f"👉 <i>{font('Page')} {cur_page}/{total_pages} — {font('Tap a repository to choose branch & deploy:')}</i>")
+        bq(f"👉 <i>{font('Page')} {cur_page}/{total_pages} — {font('Tap a repository or choose a deployment method:')}</i>")
     )
 
     rows = []
@@ -164,8 +167,15 @@ def build_github_repos_page(page: int = 1, target_app: str = "") -> tuple[str, t
     rows.append(nav_row)
 
     custom_cb = f"deploy_custom_url:{target_app}" if target_app else "deploy_custom_url"
+    zip_cb = f"deploy_zip_prompt:{target_app}" if target_app else "deploy_zip_prompt"
+    cli_cb = f"deploy_git_cli_info:{target_app}" if target_app else "deploy_git_cli_info"
+
     rows.append([
-        cbtn(f"🔗 {font('Custom GitHub URL')}", custom_cb, style="success", raw_text=True),
+        cbtn(f"🔗 {font('Custom Git URL')}", custom_cb, style="success", raw_text=True),
+        cbtn(f"📦 {font('Upload ZIP File')}", zip_cb, style="primary", raw_text=True)
+    ])
+    rows.append([
+        cbtn(f"💻 {font('Git CLI Push Info')}", cli_cb, style="default", raw_text=True),
         cbtn(f"🔙 {font('Back to Dashboard')}", "dashboard_main", style="danger", raw_text=True)
     ])
 
@@ -237,6 +247,26 @@ def build_deploy_confirm_menu(session_id: str) -> tuple[str, types.InlineKeyboar
     ]
     return text, ikb(buttons)
 
+def convert_zip_to_targz(zip_bytes: bytes) -> bytes:
+    """Converts a zip file in memory to a .tar.gz format accepted by Heroku Source Blobs"""
+    zip_buffer = io.BytesIO(zip_bytes)
+    tar_buffer = io.BytesIO()
+
+    with zipfile.ZipFile(zip_buffer, 'r') as zf:
+        with tarfile.open(fileobj=tar_buffer, mode='w:gz') as tf:
+            for zip_info in zf.infolist():
+                if zip_info.filename.endswith('/'):
+                    continue
+                file_data = zf.read(zip_info.filename)
+                tar_info = tarfile.TarInfo(name=zip_info.filename)
+                tar_info.size = len(file_data)
+                tar_info.mtime = int(zip_info.date_time[0]) if zip_info.date_time else 0
+                tar_info.mode = 0o755 if zip_info.filename.endswith(('.sh', '.py')) else 0o644
+                tf.addfile(tar_info, io.BytesIO(file_data))
+
+    tar_buffer.seek(0)
+    return tar_buffer.getvalue()
+
 async def execute_heroku_deploy(client: Client, cq: types.CallbackQuery, session_id: str):
     user_id = cq.from_user.id
     first_name = cq.from_user.first_name or "User"
@@ -250,7 +280,7 @@ async def execute_heroku_deploy(client: Client, cq: types.CallbackQuery, session
         return await cq.answer("❌ No active Heroku account found!", show_alert=True)
 
     client_api = HerokuAPI(api_key)
-    repo_url = sess["repo_url"]
+    repo_url = sess.get("repo_url", "")
     branch = sess.get("branch", "main")
     region = sess.get("region", "us")
     chosen_name = sess.get("app_name")
@@ -285,13 +315,11 @@ async def execute_heroku_deploy(client: Client, cq: types.CallbackQuery, session
             bq(f"<b>🚀 {font('Deployment Initializing...')}</b>"),
             bq(
                 f"✅ <b>Step 1/3:</b> Container <code>{created_app_name}</code> ready\n"
-                f"⏳ <b>Step 2/3:</b> {font('Downloading GitHub tarball & uploading to Heroku S3...')}"
+                f"⏳ <b>Step 2/3:</b> {font('Downloading code & uploading to Heroku S3...')}"
             )
         ),
         link_preview_options=types.LinkPreviewOptions(is_disabled=True)
     )
-
-    tarball_url = f"{repo_url}/archive/refs/heads/{branch}.tar.gz"
 
     ok_source, source_resp = await client_api.create_source_blob()
     if not ok_source or not isinstance(source_resp, dict) or "source_blob" not in source_resp:
@@ -307,20 +335,36 @@ async def execute_heroku_deploy(client: Client, cq: types.CallbackQuery, session
     put_url = source_resp["source_blob"]["put_url"]
     get_url = source_resp["source_blob"]["get_url"]
 
+    # Download from Git repo or use in-memory tarball
+    if "custom_tar_bytes" in sess:
+        tar_bytes = sess["custom_tar_bytes"]
+    else:
+        tarball_url = f"{repo_url}/archive/refs/heads/{branch}.tar.gz"
+        try:
+            async with aiohttp.ClientSession() as http_sess:
+                async with http_sess.get(tarball_url, timeout=aiohttp.ClientTimeout(total=30)) as tar_resp:
+                    if tar_resp.status != 200:
+                        return await cq.message.edit_text(
+                            format_multi_bq(
+                                bq(f"<b>{config.P_CROSS} {font('Git Tarball Download Failed')}</b>"),
+                                bq(f"⚠️ Could not download <code>{branch}</code> branch archive from GitHub (HTTP {tar_resp.status}).")
+                            ),
+                            reply_markup=ikb([[cbtn(f"🔙 {font('Back')}", "quick_deploy", style="danger", raw_text=True)]]),
+                            link_preview_options=types.LinkPreviewOptions(is_disabled=True)
+                        )
+                    tar_bytes = await tar_resp.read()
+        except Exception as e:
+            return await cq.message.edit_text(
+                format_multi_bq(
+                    bq(f"<b>{config.P_CROSS} {font('Network Error During Download')}</b>"),
+                    bq(f"⚠️ <code>{html.escape(str(e))}</code>")
+                ),
+                reply_markup=ikb([[cbtn(f"🔙 {font('Back')}", "quick_deploy", style="danger", raw_text=True)]]),
+                link_preview_options=types.LinkPreviewOptions(is_disabled=True)
+            )
+
     try:
         async with aiohttp.ClientSession() as http_sess:
-            async with http_sess.get(tarball_url, timeout=aiohttp.ClientTimeout(total=30)) as tar_resp:
-                if tar_resp.status != 200:
-                    return await cq.message.edit_text(
-                        format_multi_bq(
-                            bq(f"<b>{config.P_CROSS} {font('Git Tarball Download Failed')}</b>"),
-                            bq(f"⚠️ Could not download <code>{branch}</code> branch archive from GitHub (HTTP {tar_resp.status}).")
-                        ),
-                        reply_markup=ikb([[cbtn(f"🔙 {font('Back')}", "quick_deploy", style="danger", raw_text=True)]]),
-                        link_preview_options=types.LinkPreviewOptions(is_disabled=True)
-                    )
-                tar_bytes = await tar_resp.read()
-
             async with http_sess.put(put_url, data=tar_bytes, timeout=aiohttp.ClientTimeout(total=45)) as put_resp:
                 if put_resp.status not in (200, 201):
                     return await cq.message.edit_text(
@@ -346,7 +390,7 @@ async def execute_heroku_deploy(client: Client, cq: types.CallbackQuery, session
             bq(f"<b>🚀 {font('Deployment Initializing...')}</b>"),
             bq(
                 f"✅ <b>Step 1/3:</b> Container ready <code>{created_app_name}</code>\n"
-                f"✅ <b>Step 2/3:</b> GitHub code uploaded\n"
+                f"✅ <b>Step 2/3:</b> Code archive uploaded to S3\n"
                 f"⏳ <b>Step 3/3:</b> {font('Triggering Heroku build engine & buildpacks...')}"
             )
         ),
@@ -371,7 +415,7 @@ async def execute_heroku_deploy(client: Client, cq: types.CallbackQuery, session
         "first_name": first_name,
         "username": username,
         "app_name": created_app_name,
-        "repo": repo_url,
+        "repo": repo_url or "Direct File Upload",
         "branch": branch,
         "region": region
     })
@@ -471,6 +515,48 @@ async def cb_deploy_custom(client: Client, cq: types.CallbackQuery):
     buttons = [[cbtn(f"❌ {font('Cancel')}", "quick_deploy", style="danger", raw_text=True)]]
     await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
+@Client.on_callback_query(filters.regex(r"^deploy_zip_prompt(?::(.+))?$"))
+async def cb_deploy_zip_prompt(client: Client, cq: types.CallbackQuery):
+    user_id = cq.from_user.id
+    target_app = cq.matches[0].group(1) or ""
+    _USER_DEPLOY_STEP[user_id] = f"awaiting_zip:{target_app}" if target_app else "awaiting_zip"
+    await cq.answer()
+
+    t_title = font("Deploy Private ZIP Code Archive")
+    text = format_multi_bq(
+        bq(f"<b>📦 {t_title}</b>"),
+        bq(
+            f"👉 <b>{font('Upload / Send your bot .zip or .tar.gz file in this chat now:')}</b>\n\n"
+            f"🔒 <i>{font('The bot will convert it in memory, upload to Heroku S3, and trigger buildpacks automatically!')}</i>"
+        ),
+        bq(f"💡 <i>{font('Ensure Procfile, requirements.txt, and code files are included inside the archive.')}</i>")
+    )
+    buttons = [[cbtn(f"❌ {font('Cancel')}", "quick_deploy", style="danger", raw_text=True)]]
+    await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+
+@Client.on_callback_query(filters.regex(r"^deploy_git_cli_info(?::(.+))?$"))
+async def cb_deploy_git_cli_info(client: Client, cq: types.CallbackQuery):
+    target_app = cq.matches[0].group(1) or "your-app-name"
+    await cq.answer()
+
+    t_title = font("Heroku Git CLI Deployment Instructions")
+    text = format_multi_bq(
+        bq(f"<b>💻 {t_title}</b>"),
+        bq(
+            f"👉 <b>{font('Deploy via Terminal / Termux / VS Code:')}</b>\n\n"
+            f"1️⃣ <b>{font('Login to Heroku CLI:')}</b>\n"
+            f"<code>heroku login</code>\n\n"
+            f"2️⃣ <b>{font('Add Heroku Git Remote:')}</b>\n"
+            f"<code>heroku git:remote -a {target_app}</code>\n"
+            f"<i>(Or: <code>git remote add heroku https://git.heroku.com/{target_app}.git</code>)</i>\n\n"
+            f"3️⃣ <b>{font('Push & Deploy Live:')}</b>\n"
+            f"<code>git push heroku main</code>"
+        ),
+        bq(f"💡 <i>{font('For password during git push, paste your Heroku API Key!')}</i>")
+    )
+    buttons = [[cbtn(f"🔙 {font('Back to Repos')}", "quick_deploy", style="primary", raw_text=True)]]
+    await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+
 @Client.on_callback_query(filters.regex(r"^deploy_br:(.+?):(.+)$"))
 async def cb_deploy_branch(client: Client, cq: types.CallbackQuery):
     session_id = cq.matches[0].group(1)
@@ -539,6 +625,64 @@ async def deploy_cmd(client: Client, message: types.Message):
         link_preview_options=types.LinkPreviewOptions(is_disabled=True)
     )
 
+# ═════════════════════════════════════════════════════════════════════
+# ZIP ARCHIVE DOCUMENT LISTENER
+# ═════════════════════════════════════════════════════════════════════
+@Client.on_message(filters.document & filters.private)
+async def deploy_zip_file_listener(client: Client, message: types.Message):
+    user_id = message.from_user.id
+    step_info = _USER_DEPLOY_STEP.get(user_id, "")
+    doc = message.document
+
+    is_archive = doc.file_name and doc.file_name.lower().endswith((".zip", ".tar.gz", ".tgz"))
+    if not is_archive and not step_info.startswith("awaiting_zip"):
+        message.continue_propagation()
+        return
+
+    _USER_DEPLOY_STEP.pop(user_id, None)
+    target_app = step_info.replace("awaiting_zip:", "") if ":" in step_info else ""
+
+    status_msg = await client.send_message(
+        chat_id=message.chat.id,
+        text=format_multi_bq(bq(f"⚡ <i>{font('Downloading & converting code archive in memory...')}</i>"))
+    )
+
+    try:
+        file_bytes_io = await client.download_media(message, in_memory=True)
+        raw_data = file_bytes_io.getbuffer().tobytes()
+
+        if doc.file_name.lower().endswith(".zip"):
+            tar_bytes = convert_zip_to_targz(raw_data)
+        else:
+            tar_bytes = raw_data
+
+        session_id = str(uuid.uuid4())[:8]
+        _DEPLOY_SESSIONS[session_id] = {
+            "user_id": user_id,
+            "repo_url": f"ZIP: {doc.file_name}",
+            "custom_tar_bytes": tar_bytes,
+            "app_name": target_app,
+            "region": "us",
+            "branch": "custom-upload"
+        }
+
+        if target_app:
+            text, markup = build_deploy_confirm_menu(session_id)
+        else:
+            text, markup = build_region_selection_menu(session_id)
+
+        await status_msg.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    except Exception as e:
+        await status_msg.edit_text(
+            format_multi_bq(
+                bq(f"<b>{config.P_CROSS} {font('Archive Processing Failed')}</b>"),
+                bq(f"⚠️ <code>{html.escape(str(e))}</code>")
+            )
+        )
+
+# ═════════════════════════════════════════════════════════════════════
+# TEXT WIZARD LISTENER
+# ═════════════════════════════════════════════════════════════════════
 @Client.on_message(filters.text & filters.private & ~filters.command(["start", "help", "apps", "app", "logs", "vars", "setvar", "delvar", "restart", "scale", "quota", "accounts", "deploy", "buildpacks", "addons", "ping", "sudo", "2fa", "totp", "otp", "stats", "cmds", "guide"]))
 async def deploy_wizard_text_listener(client: Client, message: types.Message):
     user_id = message.from_user.id
