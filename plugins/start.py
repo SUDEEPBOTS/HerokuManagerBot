@@ -97,10 +97,11 @@ async def get_main_dashboard(user_id: int) -> tuple[str, types.InlineKeyboardMar
             cbtn("Quick Deploy", "quick_deploy", style="success")
         ],
         [
-            cbtn("Settings", "settings_main", style="primary"),
+            cbtn("2FA OTP Generator", "twofa_prompt", style="success"),
             cbtn("Quota Info", "account_quota", style="primary")
         ],
         [
+            cbtn("Settings", "settings_main", style="primary"),
             cbtn("Help & Commands", "help_page:1", style="default")
         ]
     ]
@@ -266,7 +267,6 @@ async def start_cmd(client: Client, message: types.Message):
             )
         )
 
-    # Check Must Join (F-Sub)
     fsub_ok, invite_link, _ = await check_fsub(client, user_id)
     if not fsub_ok:
         text, markup = build_fsub_card(invite_link)
