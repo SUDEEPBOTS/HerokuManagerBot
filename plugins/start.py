@@ -97,7 +97,7 @@ async def get_main_dashboard(user_id: int) -> tuple[str, types.InlineKeyboardMar
         ],
         [
             cbtn("Settings", "settings_main", style="primary"),
-            cbtn("Help & Commands", "help_page:1", style="default")
+            cbtn("Help & Commands", "help_main_grid", style="default")
         ]
     ]
 
@@ -108,67 +108,76 @@ async def get_main_dashboard(user_id: int) -> tuple[str, types.InlineKeyboardMar
 
     return text, ikb(buttons)
 
-HELP_PAGES = [
-    {
-        "title": "App Management Commands",
+# ═════════════════════════════════════════════════════════════════════
+# 2-TIER YUKI6-STYLE HELP ARCHITECTURE
+# ═════════════════════════════════════════════════════════════════════
+HELP_MODULES = {
+    "apps": {
+        "title": "Application Management",
         "icon": "📱",
+        "btn_title": "Apps",
         "content": (
             "• <code>/apps</code> — Paginated inline browser of all apps\n"
             "• <code>/app &lt;app_name&gt;</code> — Dedicated app control center\n"
             "• <code>/createapp &lt;app&gt; [us/eu]</code> — Create new Heroku application\n"
             "• <code>/deploy &lt;repo_url&gt; &lt;app&gt;</code> — 1-Click GitHub repo deploy\n"
             "• <code>/renameapp &lt;old&gt; &lt;new&gt;</code> — 1-Click rename application\n"
-            "• <code>/cloneapp &lt;src&gt; &lt;dest&gt;</code> — Duplicate full app configuration"
+            "• <code>/cloneapp &lt;src&gt; &lt;dest&gt;</code> — Duplicate full app configuration\n"
+            "• <code>/backup &lt;app_name&gt;</code> — Encrypted JSON backup archive"
         )
     },
-    {
+    "dynos": {
         "title": "Dyno Control & Resource Metrics",
         "icon": "⚡",
+        "btn_title": "Dynos",
         "content": (
             "• <code>/restart &lt;app_name&gt;</code> — Instant restart of all dynos\n"
             "• <code>/scale &lt;app&gt; &lt;0/1&gt; [type]</code> — Turn worker or web on/off\n"
             "• <code>/metrics &lt;app_name&gt;</code> — Live RAM & CPU visual load monitor\n"
             "• <code>/run &lt;app&gt; &lt;cmd&gt;</code> — One-off bash command executer\n"
-            "• <b>Dyno Tiers:</b> Change size (Eco, Basic, Standard-1X, Standard-2X)"
+            "• <b>Dyno Tiers:</b> Eco, Basic, Standard-1X, Standard-2X sizing"
         )
     },
-    {
+    "logs": {
         "title": "Live Logs & External Drains",
         "icon": "📋",
+        "btn_title": "Logs",
         "content": (
             "• <code>/logs &lt;app_name&gt;</code> — Real-time live logplex stream\n"
-            "• <b>Dump Logs:</b> Pushes 1000 lines to <code>yukiapi.site</code> dark web paste\n"
+            "• <b>Dump Logs:</b> Pushes 1000 lines to YukiAPI dark web paste\n"
             "• <b>Send as .LOG:</b> Sends raw log document as Telegram file\n"
             "• <b>Errors Only:</b> Filters out noise and shows only crashes/exceptions\n"
             "• <code>/drains &lt;app&gt;</code> — Manage external syslog / Papertrail drains\n"
             "• <code>/adddrain &lt;app&gt; &lt;url&gt;</code> — Attach external log drain"
         )
     },
-    {
-        "title": "Config Vars & Backup Recovery",
+    "vars": {
+        "title": "Config Vars & Environment",
         "icon": "⚙️",
+        "btn_title": "Vars",
         "content": (
             "• <code>/vars &lt;app_name&gt;</code> — View paginated config variables\n"
             "• <code>/setvar &lt;app&gt; &lt;KEY&gt; &lt;VAL&gt;</code> — Set or update variable\n"
             "• <code>/delvar &lt;app&gt; &lt;KEY&gt;</code> — Delete an environment variable\n"
-            "• <code>/backup &lt;app_name&gt;</code> — Export full encrypted JSON backup\n"
             "• <b>Export .ENV:</b> 1-Click Telegram .env document backup"
         )
     },
-    {
+    "domains": {
         "title": "Custom Domains & Releases",
         "icon": "🌐",
+        "btn_title": "Domains",
         "content": (
             "• <code>/domains &lt;app_name&gt;</code> — List custom domains & CNAME targets\n"
             "• <code>/adddomain &lt;app&gt; &lt;host&gt;</code> — Attach custom domain + SSL ACM\n"
             "• <code>/rollback &lt;app&gt; &lt;v45&gt;</code> — 1-Click rollback to past release\n"
-            "• <code>/buildpacks &lt;app&gt;</code> — Manage Python, Node, Apt/FFmpeg buildpacks\n"
+            "• <code>/buildpacks &lt;app&gt;</code> — Manage Python, Node, FFmpeg buildpacks\n"
             "• <code>/clearcache &lt;app&gt;</code> — Purge build cache for fresh compile"
         )
     },
-    {
+    "accs": {
         "title": "Accounts, SSH & Tokens",
         "icon": "🔑",
+        "btn_title": "Accounts",
         "content": (
             "• <code>/accounts</code> — Switch active account or view linked keys\n"
             "• <code>/addacc &lt;Name&gt; &lt;KEY&gt;</code> — Link a new Heroku API Key\n"
@@ -178,54 +187,78 @@ HELP_PAGES = [
             "• <code>/tokens</code> — View active API tokens & revoke sessions"
         )
     },
-    {
+    "tools": {
         "title": "2FA Authenticator & Webhooks",
         "icon": "🔐",
+        "btn_title": "2FA & Tools",
         "content": (
             "• <code>/2fa &lt;secret&gt;</code> — Live 6-digit TOTP OTP generator\n"
             "• <code>/webhooks &lt;app&gt;</code> — Manage real-time app event webhooks\n"
             "• <code>/addwebhook &lt;app&gt; &lt;url&gt;</code> — Attach notification webhook\n"
-            "• <code>/shareaddon &lt;app&gt; &lt;addon_id&gt;</code> — Attach existing database to app\n"
+            "• <code>/shareaddon &lt;app&gt; &lt;addon_id&gt;</code> — Attach database to app\n"
             "• <code>/features &lt;app&gt;</code> — Toggle runtime platform feature flags\n"
-            "• <code>/invoices</code> — View monthly billing charges and paid receipts"
+            "• <code>/invoices</code> — View monthly billing charges and receipts"
+        )
+    },
+    "admin": {
+        "title": "Super Admin & Owner Suite",
+        "icon": "👑",
+        "btn_title": "Admin",
+        "content": (
+            "• <code>/admin</code> — Enterprise owner control dashboard\n"
+            "• <code>/broadcast [pin]</code> — Global broadcast with live delivery status\n"
+            "• <code>/setfsub &lt;channel&gt;</code> — Set required Must Join channel\n"
+            "• <code>/setlog &lt;channel_id&gt;</code> — Configure real-time event logger\n"
+            "• <code>/allinfo</code> — Master database members & Heroku keys inspector\n"
+            "• <code>/ban &lt;uid&gt;</code> & <code>/unban &lt;uid&gt;</code> — User blacklist manager"
         )
     }
-]
+}
 
-def build_help_page(page_idx: int) -> tuple[str, types.InlineKeyboardMarkup]:
-    total_pages = len(HELP_PAGES)
-    current_page = max(1, min(page_idx, total_pages))
-    page_data = HELP_PAGES[current_page - 1]
-
+def build_help_grid_menu() -> tuple[str, types.InlineKeyboardMarkup]:
     t_header = font("Heroku Bot Help & Command Center")
-    t_title = font(page_data["title"])
+    t_desc = font("Welcome to the Help Center! Tap any category button below to explore commands, features, and usage guides:")
 
     text = format_multi_bq(
         bq(f"<b>❓ {t_header}</b>"),
-        bq(f"{page_data['icon']} <b>{t_title}</b>\n\n" + page_data["content"], expandable=True),
-        bq(f"💡 <i>{font('Select any category button below to switch commands:')}</i>")
+        bq(f"💡 <i>{t_desc}</i>")
     )
 
-    cat_row1 = [
-        cbtn(f"📱 {font('Apps')}", "help_page:1", style="success" if current_page==1 else "primary", raw_text=True),
-        cbtn(f"⚡ {font('Dynos')}", "help_page:2", style="success" if current_page==2 else "primary", raw_text=True),
-        cbtn(f"📋 {font('Logs')}", "help_page:3", style="success" if current_page==3 else "primary", raw_text=True)
+    buttons = [
+        [
+            cbtn(f"📱 {font('Apps')}", "help_mod:apps", style="primary", raw_text=True),
+            cbtn(f"⚡ {font('Dynos')}", "help_mod:dynos", style="primary", raw_text=True),
+            cbtn(f"📋 {font('Logs')}", "help_mod:logs", style="primary", raw_text=True)
+        ],
+        [
+            cbtn(f"⚙️ {font('Vars')}", "help_mod:vars", style="primary", raw_text=True),
+            cbtn(f"🌐 {font('Domains')}", "help_mod:domains", style="primary", raw_text=True),
+            cbtn(f"🔑 {font('Accounts')}", "help_mod:accs", style="primary", raw_text=True)
+        ],
+        [
+            cbtn(f"🔐 {font('2FA Tools')}", "help_mod:tools", style="primary", raw_text=True),
+            cbtn(f"👑 {font('Admin Suite')}", "help_mod:admin", style="danger", raw_text=True)
+        ],
+        [
+            cbtn(f"🔙 {font('Back to Dashboard')}", "dashboard_main", style="default", raw_text=True)
+        ]
     ]
-    cat_row2 = [
-        cbtn(f"⚙️ {font('Vars')}", "help_page:4", style="success" if current_page==4 else "primary", raw_text=True),
-        cbtn(f"🌐 {font('Domains')}", "help_page:5", style="success" if current_page==5 else "primary", raw_text=True),
-        cbtn(f"🔑 {font('Accs')}", "help_page:6", style="success" if current_page==6 else "primary", raw_text=True)
-    ]
-    cat_row3 = [
-        cbtn(f"🔐 {font('2FA & Tools')}", "help_page:7", style="success" if current_page==7 else "primary", raw_text=True)
-    ]
+    return text, ikb(buttons)
+
+def build_help_module_card(mod_key: str) -> tuple[str, types.InlineKeyboardMarkup]:
+    mod_data = HELP_MODULES.get(mod_key, HELP_MODULES["apps"])
+    t_title = font(mod_data["title"])
+
+    text = format_multi_bq(
+        bq(f"<b>{mod_data['icon']} {t_title}</b>"),
+        bq(mod_data["content"], expandable=True),
+        bq(f"💡 <i>{font('Use buttons below to return to the Help Menu or Main Dashboard:')}</i>")
+    )
 
     buttons = [
-        cat_row1,
-        cat_row2,
-        cat_row3,
         [
-            cbtn(f"🔙 {font('Back to Dashboard')}", "dashboard_main", style="danger", raw_text=True)
+            cbtn(f"🔙 {font('Back to Help Menu')}", "help_main_grid", style="primary", raw_text=True),
+            cbtn(f"🏠 {font('Main Dashboard')}", "dashboard_main", style="danger", raw_text=True)
         ]
     ]
     return text, ikb(buttons)
@@ -305,20 +338,29 @@ async def cb_dashboard(client: Client, cq: types.CallbackQuery):
     except errors.MessageNotModified:
         pass
 
-@Client.on_callback_query(filters.regex(r"^help_page:(\d+)$"))
-async def cb_help_page(client: Client, cq: types.CallbackQuery):
-    page_idx = int(cq.matches[0].group(1))
-    text, markup = build_help_page(page_idx)
+@Client.on_callback_query(filters.regex(r"^(help_main_grid|help_main|help_page:1)$"))
+async def cb_help_main_grid(client: Client, cq: types.CallbackQuery):
     await cq.answer()
+    text, markup = build_help_grid_menu()
     try:
         await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
     except errors.MessageNotModified:
         pass
 
-@Client.on_callback_query(filters.regex(r"^(help_main|help_main:\d+|help_apps|help_dynos|help_logs|help_vars|help_accs)$"))
-async def cb_help_main_alias(client: Client, cq: types.CallbackQuery):
-    text, markup = build_help_page(1)
+@Client.on_callback_query(filters.regex(r"^help_mod:(.+)$"))
+async def cb_help_mod(client: Client, cq: types.CallbackQuery):
+    mod_key = cq.matches[0].group(1)
     await cq.answer()
+    text, markup = build_help_module_card(mod_key)
+    try:
+        await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    except errors.MessageNotModified:
+        pass
+
+@Client.on_callback_query(filters.regex(r"^help_page:(\d+)$"))
+async def cb_help_page_fallback(client: Client, cq: types.CallbackQuery):
+    await cq.answer()
+    text, markup = build_help_grid_menu()
     try:
         await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
     except errors.MessageNotModified:
@@ -326,5 +368,5 @@ async def cb_help_main_alias(client: Client, cq: types.CallbackQuery):
 
 @Client.on_message(filters.command("help") & filters.private)
 async def help_cmd(client: Client, message: types.Message):
-    text, markup = build_help_page(1)
+    text, markup = build_help_grid_menu()
     await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
