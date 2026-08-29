@@ -19,9 +19,9 @@ import time
 import asyncio
 import psutil
 from pyrogram import Client, filters, types
-from mongo.sudo import is_sudo, get_sudo_list, add_sudo, remove_sudo
-from mongo.users import get_all_users, get_users_count, is_banned, ban_user, unban_user, get_banned_users
-from mongo.system import is_maintenance_mode, set_maintenance_mode
+from mongo.sudo import is_sudo, get_sudo_list
+from mongo.users import get_all_users, get_users_count, ban_user, unban_user, get_banned_users
+from mongo.system import is_maintenance_mode, set_maintenance_mode, get_fsub_config, set_fsub_config
 from mongo.db import db
 from utils.keyboards import cbtn, ikb
 from utils.fonts import font, bq, format_multi_bq
@@ -40,6 +40,9 @@ async def build_admin_panel(user_id: int) -> tuple[str, types.InlineKeyboardMark
     is_maint = await is_maintenance_mode()
     maint_badge = "🔴 <b>MAINTENANCE ACTIVE</b>" if is_maint else "🟢 <b>NORMAL (OPEN)</b>"
 
+    fsub_cfg = await get_fsub_config()
+    fsub_badge = "🟢 <b>ACTIVE</b>" if fsub_cfg.get("enabled") else "🔴 <b>DISABLED</b>"
+
     mem = psutil.virtual_memory()
     cpu = psutil.cpu_percent(interval=None)
     proc = psutil.Process(os.getpid())
@@ -47,6 +50,7 @@ async def build_admin_panel(user_id: int) -> tuple[str, types.InlineKeyboardMark
 
     t_title = font("Enterprise Admin & Owner Control Panel")
     t_stat = font("System Status:")
+    t_fsub = font("Must Join (F-Sub):")
     t_users = font("Registered Users:")
     t_bans = font("Banned Users:")
     t_sys = font("Server RAM / CPU:")
@@ -56,6 +60,7 @@ async def build_admin_panel(user_id: int) -> tuple[str, types.InlineKeyboardMark
         bq(f"<b>👑 {t_title}</b>"),
         bq(
             f"⚡ <b>{t_stat}</b> {maint_badge}\n"
+            f"📢 <b>{t_fsub}</b> {fsub_badge}\n"
             f"👤 <b>{t_users}</b> <code>{total_users} Users</code>\n"
             f"🚫 <b>{t_bans}</b> <code>{len(banned_list)} Users</code>\n"
             f"🖥️ <b>{t_sys}</b> <code>{mem.percent}% RAM | {cpu}% CPU</code>\n"
@@ -73,15 +78,18 @@ async def build_admin_panel(user_id: int) -> tuple[str, types.InlineKeyboardMark
             cbtn(maint_btn_text, f"admin_maint_toggle:{int(not is_maint)}", style=maint_btn_style)
         ],
         [
-            cbtn("📊 Global Bot Stats", "admin_stats_view", style="primary"),
-            cbtn("🔨 Ban / Unban User", "admin_ban_menu", style="primary")
+            cbtn("📢 Must Join (F-Sub)", "admin_fsub_menu", style="primary"),
+            cbtn("📊 Global Bot Stats", "admin_stats_view", style="primary")
         ],
         [
-            cbtn("👑 Sudo Admin List", "admin_sudo_list", style="primary"),
-            cbtn("📜 Bot Console Logs", "admin_bot_logs", style="primary")
+            cbtn("🔨 Ban / Unban User", "admin_ban_menu", style="primary"),
+            cbtn("👑 Sudo Admin List", "admin_sudo_list", style="primary")
         ],
         [
-            cbtn("🔄 Reboot Bot Engine", "admin_reboot_confirm", style="danger"),
+            cbtn("📜 Bot Console Logs", "admin_bot_logs", style="primary"),
+            cbtn("🔄 Reboot Bot Engine", "admin_reboot_confirm", style="danger")
+        ],
+        [
             cbtn("🔙 Back to Dashboard", "dashboard_main", style="default")
         ]
     ]
@@ -93,7 +101,7 @@ async def admin_cmd(client: Client, message: types.Message):
     if not await is_sudo(user_id):
         return await message.reply(format_multi_bq(bq(f"<b>{config.P_CROSS} {font('Unauthorized Access!')}</b>")))
     text, markup = await build_admin_panel(user_id)
-    await message.reply(text, reply_markup=markup)
+    await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^admin_panel_main$"))
 async def cb_admin_panel(client: Client, cq: types.CallbackQuery):
@@ -115,6 +123,123 @@ async def cb_admin_maint_toggle(client: Client, cq: types.CallbackQuery):
     text, markup = await build_admin_panel(user_id)
     await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
+# ═════════════════════════════════════════════════════════════════════
+# MUST JOIN (F-SUB) ADMIN SUITE
+# ═════════════════════════════════════════════════════════════════════
+async def build_fsub_menu(user_id: int) -> tuple[str, types.InlineKeyboardMarkup]:
+    fsub_cfg = await get_fsub_config()
+    is_enabled = fsub_cfg.get("enabled", False)
+    target_chat = fsub_cfg.get("chat_id", "") or "Not Set"
+    invite_link = fsub_cfg.get("invite_link", "") or "Auto-Generated"
+
+    status_badge = "🟢 <b>ENABLED (Active Protection)</b>" if is_enabled else "🔴 <b>DISABLED (Open Access)</b>"
+
+    t_title = font("Must Join (Force-Subscribe) Settings")
+    t_status = font("Current Status:")
+    t_chan = font("Target Channel/Group:")
+    t_link = font("Invite Link:")
+    t_guide = font("To set or update the required channel, use:")
+
+    text = format_multi_bq(
+        bq(f"<b>📢 {t_title}</b>"),
+        bq(
+            f"⚡ <b>{t_status}</b> {status_badge}\n"
+            f"📢 <b>{t_chan}</b> <code>{target_chat}</code>\n"
+            f"🔗 <b>{t_link}</b> <code>{invite_link}</code>"
+        ),
+        bq(
+            f"👉 <b>{t_guide}</b>\n"
+            f"<code>/setfsub @YourChannelUsername [custom_link]</code>\n"
+            f"<code>/setfsub -1001234567890 https://t.me/+invite...</code>\n\n"
+            f"<i>{font('To disable completely, use /delfsub or click below.')}</i>"
+        )
+    )
+
+    toggle_txt = "Disable Must Join" if is_enabled else "Enable Must Join"
+    toggle_style = "danger" if is_enabled else "success"
+
+    buttons = [
+        [
+            cbtn(toggle_txt, f"admin_fsub_toggle:{int(not is_enabled)}", style=toggle_style),
+            cbtn("🗑️ Clear / Reset", "admin_fsub_reset", style="danger")
+        ],
+        [cbtn("🔙 Back to Admin Panel", "admin_panel_main", style="primary")]
+    ]
+    return text, ikb(buttons)
+
+@Client.on_callback_query(filters.regex(r"^admin_fsub_menu$"))
+async def cb_admin_fsub_menu(client: Client, cq: types.CallbackQuery):
+    user_id = cq.from_user.id
+    if not await is_sudo(user_id):
+        return await cq.answer("❌ Unauthorized!", show_alert=True)
+    text, markup = await build_fsub_menu(user_id)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+
+@Client.on_callback_query(filters.regex(r"^admin_fsub_toggle:(\d+)$"))
+async def cb_admin_fsub_toggle(client: Client, cq: types.CallbackQuery):
+    user_id = cq.from_user.id
+    if not await is_sudo(user_id):
+        return await cq.answer("❌ Unauthorized!", show_alert=True)
+    new_state = bool(int(cq.matches[0].group(1)))
+    fsub = await get_fsub_config()
+    if new_state and not fsub.get("chat_id"):
+        return await cq.answer("⚠️ Please set a channel first using /setfsub @YourChannel!", show_alert=True)
+
+    await set_fsub_config(new_state)
+    await cq.answer(f"✅ Must Join {'Enabled' if new_state else 'Disabled'}!", show_alert=True)
+    text, markup = await build_fsub_menu(user_id)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+
+@Client.on_callback_query(filters.regex(r"^admin_fsub_reset$"))
+async def cb_admin_fsub_reset(client: Client, cq: types.CallbackQuery):
+    user_id = cq.from_user.id
+    if not await is_sudo(user_id):
+        return await cq.answer("❌ Unauthorized!", show_alert=True)
+    await set_fsub_config(enabled=False, chat_id="", invite_link="")
+    await cq.answer("🗑️ Must Join settings cleared!", show_alert=True)
+    text, markup = await build_fsub_menu(user_id)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+
+@Client.on_message(filters.command(["setfsub", "fsub", "mustjoin"]) & filters.private)
+async def setfsub_cmd(client: Client, message: types.Message):
+    user_id = message.from_user.id
+    if not await is_sudo(user_id):
+        return
+    if len(message.command) < 2:
+        return await message.reply(
+            format_multi_bq(
+                bq(f"<b>{config.P_WARN} {font('Invalid Syntax!')}</b>"),
+                bq("<i>Usage:</i> <code>/setfsub &lt;@channel_username_or_chat_id&gt; [invite_link]</code>\n<i>Example:</i> <code>/setfsub @SUDEEPBOTS</code>")
+            )
+        )
+    target_chat = message.command[1].strip()
+    invite_link = message.command[2].strip() if len(message.command) > 2 else ""
+
+    # Enable and save
+    await set_fsub_config(enabled=True, chat_id=target_chat, invite_link=invite_link)
+    await message.reply(
+        format_multi_bq(
+            bq(f"<b>{config.P_CHECK} {font('Must Join Channel Configured!')}</b>"),
+            bq(
+                f"📢 <b>{font('Target Channel:')}</b> <code>{target_chat}</code>\n"
+                f"🔗 <b>{font('Invite Link:')}</b> <code>{invite_link if invite_link else 'Auto'}</code>\n"
+                f"⚡ <b>{font('Status:')}</b> 🟢 <b>ENABLED</b>"
+            )
+        ),
+        reply_markup=ikb([[cbtn("Open F-Sub Settings", "admin_fsub_menu", style="primary")]])
+    )
+
+@Client.on_message(filters.command(["delfsub", "rmfsub"]) & filters.private)
+async def delfsub_cmd(client: Client, message: types.Message):
+    user_id = message.from_user.id
+    if not await is_sudo(user_id):
+        return
+    await set_fsub_config(enabled=False, chat_id="", invite_link="")
+    await message.reply(format_multi_bq(bq(f"<b>{config.P_CHECK} {font('Must Join Disabled and Cleared!')}</b>")))
+
+# ═════════════════════════════════════════════════════════════════════
+# GLOBAL STATS, BROADCAST & BANS
+# ═════════════════════════════════════════════════════════════════════
 @Client.on_callback_query(filters.regex(r"^admin_stats_view$"))
 async def cb_admin_stats(client: Client, cq: types.CallbackQuery):
     user_id = cq.from_user.id
@@ -153,6 +278,26 @@ async def cb_admin_stats(client: Client, cq: types.CallbackQuery):
     buttons = [[cbtn("🔙 Back to Admin Panel", "admin_panel_main", style="primary")]]
     await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
+@Client.on_callback_query(filters.regex(r"^admin_sudo_list$"))
+async def cb_admin_sudo_list(client: Client, cq: types.CallbackQuery):
+    user_id = cq.from_user.id
+    if not await is_sudo(user_id):
+        return await cq.answer("❌ Unauthorized!", show_alert=True)
+
+    sudo_users = await get_sudo_list()
+    lines = []
+    for uid in sudo_users:
+        badge = "👑 <b>SUPER OWNER</b>" if uid == config.OWNER_ID else "🛡️ <b>SUDO ADMIN</b>"
+        lines.append(f"• <code>{uid}</code> — {badge}")
+
+    text = format_multi_bq(
+        bq(f"<b>👑 {font('Sudo Administrators List')}</b>"),
+        bq("\n".join(lines)),
+        bq(f"💡 <i>{font('To promote or demote, use /sudo <user_id> or /rmsudo <user_id>')}</i>")
+    )
+    buttons = [[cbtn("🔙 Back to Admin Panel", "admin_panel_main", style="primary")]]
+    await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+
 @Client.on_callback_query(filters.regex(r"^admin_broadcast_prompt$"))
 async def cb_broadcast_prompt(client: Client, cq: types.CallbackQuery):
     user_id = cq.from_user.id
@@ -171,7 +316,7 @@ async def cb_broadcast_prompt(client: Client, cq: types.CallbackQuery):
         )
     )
     buttons = [[cbtn("Cancel", "admin_panel_main", style="danger")]]
-    await cq.message.edit_text(text, reply_markup=ikb(buttons))
+    await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_message(filters.command(["broadcast", "gcast"]) & filters.private)
 async def broadcast_cmd(client: Client, message: types.Message):
@@ -282,7 +427,7 @@ async def cb_ban_menu(client: Client, cq: types.CallbackQuery):
         )
     )
     buttons = [[cbtn("🔙 Back to Admin Panel", "admin_panel_main", style="primary")]]
-    await cq.message.edit_text(text, reply_markup=ikb(buttons))
+    await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_message(filters.command("ban") & filters.private)
 async def ban_cmd(client: Client, message: types.Message):
@@ -364,7 +509,7 @@ async def cb_reboot_confirm(client: Client, cq: types.CallbackQuery):
         [cbtn("🔥 Yes, Reboot Bot", "admin_reboot_execute", style="danger")],
         [cbtn("Cancel", "admin_panel_main", style="success")]
     ]
-    await cq.message.edit_text(text, reply_markup=ikb(buttons))
+    await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^admin_reboot_execute$"))
 async def cb_reboot_execute(client: Client, cq: types.CallbackQuery):
@@ -373,25 +518,4 @@ async def cb_reboot_execute(client: Client, cq: types.CallbackQuery):
         return await cq.answer("❌ Unauthorized!", show_alert=True)
     await cq.answer("🔄 Rebooting Heroku Manager Bot...")
     await cq.message.edit_text(format_multi_bq(bq(f"⚡ <i>{font('Rebooting bot process... Bot will be back online in 3 seconds!')}</i>")))
-
     os.execv(sys.executable, [sys.executable] + sys.argv)
-
-@Client.on_callback_query(filters.regex(r"^admin_sudo_list$"))
-async def cb_admin_sudo_list(client: Client, cq: types.CallbackQuery):
-    user_id = cq.from_user.id
-    if not await is_sudo(user_id):
-        return await cq.answer("❌ Unauthorized!", show_alert=True)
-
-    sudo_users = await get_sudo_list()
-    lines = []
-    for uid in sudo_users:
-        badge = "👑 <b>SUPER OWNER</b>" if uid == config.OWNER_ID else "🛡️ <b>SUDO ADMIN</b>"
-        lines.append(f"• <code>{uid}</code> — {badge}")
-
-    text = format_multi_bq(
-        bq(f"<b>👑 {font('Sudo Administrators List')}</b>"),
-        bq("\n".join(lines)),
-        bq(f"💡 <i>{font('To promote or demote, use /sudo <user_id> or /rmsudo <user_id>')}</i>")
-    )
-    buttons = [[cbtn("🔙 Back to Admin Panel", "admin_panel_main", style="primary")]]
-    await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))

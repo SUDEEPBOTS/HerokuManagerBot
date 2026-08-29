@@ -22,6 +22,7 @@ from mongo.users import register_user, is_banned, get_users_count
 from mongo.system import is_maintenance_mode
 from utils.keyboards import cbtn, ikb
 from utils.fonts import font, bq, format_multi_bq
+from utils.fsub import check_fsub, build_fsub_card
 import config
 
 BANNER_LINK = "https://yukiapi.site/file/LrHc89Wl"
@@ -265,10 +266,37 @@ async def start_cmd(client: Client, message: types.Message):
             )
         )
 
+    # Check Must Join (F-Sub)
+    fsub_ok, invite_link, _ = await check_fsub(client, user_id)
+    if not fsub_ok:
+        text, markup = build_fsub_card(invite_link)
+        return await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+
     asyncio.create_task(_background_register_and_notify(client, user_id, username, first_name))
 
     text, markup = await get_main_dashboard(user_id)
     await message.reply(
+        text=text,
+        reply_markup=markup,
+        link_preview_options=get_link_preview_options()
+    )
+
+@Client.on_callback_query(filters.regex(r"^fsub_retry$"))
+async def cb_fsub_retry(client: Client, cq: types.CallbackQuery):
+    user_id = cq.from_user.id
+    fsub_ok, invite_link, _ = await check_fsub(client, user_id)
+    if not fsub_ok:
+        await cq.answer("⚠️ You have not joined our channel yet! Please join first.", show_alert=True)
+        text, markup = build_fsub_card(invite_link)
+        try:
+            await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+        except Exception:
+            pass
+        return
+
+    await cq.answer("✅ Thank you for joining! Access granted.", show_alert=False)
+    text, markup = await get_main_dashboard(user_id)
+    await cq.message.edit_text(
         text=text,
         reply_markup=markup,
         link_preview_options=get_link_preview_options()
