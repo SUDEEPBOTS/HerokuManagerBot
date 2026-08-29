@@ -101,7 +101,7 @@ async def cb_admin_panel(client: Client, cq: types.CallbackQuery):
     if not await is_sudo(user_id):
         return await cq.answer("❌ Unauthorized Access!", show_alert=True)
     text, markup = await build_admin_panel(user_id)
-    await cq.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^admin_maint_toggle:(\d+)$"))
 async def cb_admin_maint_toggle(client: Client, cq: types.CallbackQuery):
@@ -113,7 +113,7 @@ async def cb_admin_maint_toggle(client: Client, cq: types.CallbackQuery):
     status_txt = "ENABLED (Users Locked Out)" if new_state else "DISABLED (Bot Open)"
     await cq.answer(f"✅ Maintenance Mode {status_txt}!", show_alert=True)
     text, markup = await build_admin_panel(user_id)
-    await cq.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^admin_stats_view$"))
 async def cb_admin_stats(client: Client, cq: types.CallbackQuery):
@@ -151,7 +151,7 @@ async def cb_admin_stats(client: Client, cq: types.CallbackQuery):
         )
     )
     buttons = [[cbtn("🔙 Back to Admin Panel", "admin_panel_main", style="primary")]]
-    await cq.message.edit_text(text, reply_markup=ikb(buttons), disable_web_page_preview=True)
+    await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^admin_broadcast_prompt$"))
 async def cb_broadcast_prompt(client: Client, cq: types.CallbackQuery):
@@ -347,7 +347,7 @@ async def cb_bot_logs(client: Client, cq: types.CallbackQuery):
             [cbtn("Open Web Logs", url=d_res["url"], raw_text=True)],
             [cbtn("🔙 Back to Admin Panel", "admin_panel_main", style="primary")]
         ]
-        await cq.message.edit_text(text, reply_markup=ikb(buttons), disable_web_page_preview=True)
+        await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
     else:
         await cq.message.reply_text(f"<pre>{html.escape(log_text[-3000:])}</pre>")
 
@@ -394,4 +394,4 @@ async def cb_admin_sudo_list(client: Client, cq: types.CallbackQuery):
         bq(f"💡 <i>{font('To promote or demote, use /sudo <user_id> or /rmsudo <user_id>')}</i>")
     )
     buttons = [[cbtn("🔙 Back to Admin Panel", "admin_panel_main", style="primary")]]
-    await cq.message.edit_text(text, reply_markup=ikb(buttons), disable_web_page_preview=True)
+    await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))

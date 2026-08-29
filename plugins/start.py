@@ -302,14 +302,14 @@ async def cb_dashboard(client: Client, cq: types.CallbackQuery):
 async def cb_help_page(client: Client, cq: types.CallbackQuery):
     page_idx = int(cq.matches[0].group(1))
     text, markup = build_help_page(page_idx)
-    await cq.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^(help_main|help_main:\d+|help_apps|help_dynos|help_logs|help_vars|help_accs)$"))
 async def cb_help_main_alias(client: Client, cq: types.CallbackQuery):
     text, markup = build_help_page(1)
-    await cq.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_message(filters.command("help") & filters.private)
 async def help_cmd(client: Client, message: types.Message):
     text, markup = build_help_page(1)
-    await message.reply(text, reply_markup=markup, disable_web_page_preview=True)
+    await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))

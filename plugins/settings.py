@@ -118,13 +118,13 @@ async def build_more_tools_menu(user_id: int) -> tuple[str, types.InlineKeyboard
 async def cb_settings_main(client: Client, cq: types.CallbackQuery):
     user_id = cq.from_user.id
     text, markup = await build_settings_menu(user_id)
-    await cq.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^settings_more_tools$"))
 async def cb_settings_more(client: Client, cq: types.CallbackQuery):
     user_id = cq.from_user.id
     text, markup = await build_more_tools_menu(user_id)
-    await cq.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^bot_stats_view$"))
 async def cb_bot_stats(client: Client, cq: types.CallbackQuery):
@@ -158,10 +158,10 @@ async def cb_bot_stats(client: Client, cq: types.CallbackQuery):
         [cbtn("Back to Settings", "settings_main", style="primary")],
         [cbtn("Back to Dashboard", "dashboard_main", style="danger")]
     ]
-    await cq.message.edit_text(text, reply_markup=ikb(buttons), disable_web_page_preview=True)
+    await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_message(filters.command("settings") & filters.private)
 async def settings_cmd(client: Client, message: types.Message):
     user_id = message.from_user.id
     text, markup = await build_settings_menu(user_id)
-    await message.reply(text, reply_markup=markup, disable_web_page_preview=True)
+    await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))

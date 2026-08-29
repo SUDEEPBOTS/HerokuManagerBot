@@ -80,7 +80,7 @@ async def cb_app_domains(client: Client, cq: types.CallbackQuery):
     user_id = cq.from_user.id
     app_name = cq.matches[0].group(1)
     text, markup = await build_domains_menu(user_id, app_name)
-    await cq.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^dom_add_prompt:(.+)$"))
 async def cb_dom_add_prompt(client: Client, cq: types.CallbackQuery):
@@ -129,7 +129,7 @@ async def cb_dom_del_execute(client: Client, cq: types.CallbackQuery):
     if ok:
         await cq.answer("✅ Domain removed successfully!", show_alert=True)
         text, markup = await build_domains_menu(user_id, app_name)
-        await cq.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+        await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
     else:
         await cq.answer(f"❌ Failed: {res}", show_alert=True)
 
@@ -145,7 +145,7 @@ async def domains_cmd(client: Client, message: types.Message):
             )
         )
     text, markup = await build_domains_menu(user_id, app_name)
-    await message.reply(text, reply_markup=markup, disable_web_page_preview=True)
+    await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_message(filters.command("adddomain") & filters.private)
 async def adddomain_cmd(client: Client, message: types.Message):

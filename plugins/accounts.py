@@ -162,7 +162,7 @@ async def cb_account_add_wizard(client: Client, cq: types.CallbackQuery):
         [cbtn("Open Heroku Settings", url="https://dashboard.heroku.com/account", style="primary")],
         [cbtn("Cancel / Go Back", "accounts_menu", style="danger")]
     ]
-    await cq.message.edit_text(text, reply_markup=ikb(buttons), disable_web_page_preview=True)
+    await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^accounts_menu$"))
 async def cb_accounts_menu(client: Client, cq: types.CallbackQuery):

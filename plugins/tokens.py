@@ -65,7 +65,7 @@ async def build_tokens_menu(user_id: int) -> tuple[str, types.InlineKeyboardMark
 async def cb_account_tokens(client: Client, cq: types.CallbackQuery):
     user_id = cq.from_user.id
     text, markup = await build_tokens_menu(user_id)
-    await cq.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^token_revoke_confirm:(.+?):(.+)$"))
 async def cb_token_revoke_confirm(client: Client, cq: types.CallbackQuery):
@@ -95,7 +95,7 @@ async def cb_token_revoke_execute(client: Client, cq: types.CallbackQuery):
     if ok:
         await cq.answer("✅ API session revoked!", show_alert=True)
         text, markup = await build_tokens_menu(user_id)
-        await cq.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+        await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
     else:
         await cq.answer(f"❌ Failed: {res}", show_alert=True)
 
@@ -103,4 +103,4 @@ async def cb_token_revoke_execute(client: Client, cq: types.CallbackQuery):
 async def tokens_cmd(client: Client, message: types.Message):
     user_id = message.from_user.id
     text, markup = await build_tokens_menu(user_id)
-    await message.reply(text, reply_markup=markup, disable_web_page_preview=True)
+    await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))

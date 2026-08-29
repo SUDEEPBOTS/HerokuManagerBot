@@ -154,7 +154,7 @@ async def cb_app_dump(client: Client, cq: types.CallbackQuery):
             cbtn("Back to App", f"app_view:{app_name}", style="danger")
         ]
     ]
-    await cq.message.edit_text(text, reply_markup=ikb(buttons), disable_web_page_preview=True)
+    await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^app_log_doc:(.+)$"))
 async def cb_app_log_doc(client: Client, cq: types.CallbackQuery):

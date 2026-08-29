@@ -169,7 +169,7 @@ async def cb_dep_branch(client: Client, cq: types.CallbackQuery):
 
     repo_url = _DEPLOY_SESSIONS[session_id]["repo_url"]
     text, markup = build_appname_menu(session_id, repo_url, branch)
-    await cq.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^dep_app_auto:(.+)$"))
 async def cb_dep_app_auto(client: Client, cq: types.CallbackQuery):
@@ -185,7 +185,7 @@ async def cb_dep_app_auto(client: Client, cq: types.CallbackQuery):
     _USER_DEPLOY_STEP.pop(user_id, None)
 
     text, markup = build_deploy_confirm_menu(session_id)
-    await cq.message.edit_text(text, reply_markup=markup, disable_web_page_preview=True)
+    await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^dep_execute:(.+)$"))
 async def cb_dep_execute(client: Client, cq: types.CallbackQuery):
@@ -276,7 +276,7 @@ async def cb_dep_execute(client: Client, cq: types.CallbackQuery):
             [cbtn("View Live Logs", f"app_logs:{app_name}", style="primary")],
             [cbtn("App Control Center", f"app_view:{app_name}", style="success")]
         ]),
-        disable_web_page_preview=True
+        link_preview_options=types.LinkPreviewOptions(is_disabled=True)
     )
 
 @Client.on_message(filters.command("deploy") & filters.private)
@@ -292,7 +292,7 @@ async def deploy_cmd(client: Client, message: types.Message):
                 "region": "us"
             }
             text, markup = build_branch_selection_menu(session_id, repo_url)
-            return await message.reply(text, reply_markup=markup, disable_web_page_preview=True)
+            return await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
     text, markup = await build_quick_deploy_menu(user_id)
     await message.reply(text, reply_markup=markup)
@@ -313,7 +313,7 @@ async def deploy_wizard_text_listener(client: Client, message: types.Message):
                 "region": "us"
             }
             text, markup = build_branch_selection_menu(session_id, repo_url)
-            return await message.reply(text, reply_markup=markup, disable_web_page_preview=True)
+            return await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
     current_step = _USER_DEPLOY_STEP.get(user_id, "")
     if current_step.startswith("awaiting_appname:"):
@@ -323,4 +323,4 @@ async def deploy_wizard_text_listener(client: Client, message: types.Message):
             _DEPLOY_SESSIONS[session_id]["app_name"] = app_name
             _USER_DEPLOY_STEP.pop(user_id, None)
             text, markup = build_deploy_confirm_menu(session_id)
-            return await message.reply(text, reply_markup=markup, disable_web_page_preview=True)
+            return await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))

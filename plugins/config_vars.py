@@ -176,7 +176,7 @@ async def cb_app_vars_dump(client: Client, cq: types.CallbackQuery):
             cbtn("Back to Vars", f"app_vars:{app_name}:1:1", style="danger")
         ]
     ]
-    await cq.message.edit_text(text, reply_markup=ikb(buttons), disable_web_page_preview=True)
+    await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^app_vars_export:(.+)$"))
 async def cb_app_vars_export(client: Client, cq: types.CallbackQuery):

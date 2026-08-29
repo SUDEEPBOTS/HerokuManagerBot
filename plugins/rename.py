@@ -89,7 +89,7 @@ async def renameapp_cmd(client: Client, message: types.Message):
                 [cbtn("Open Control Center", f"app_view:{new_name}", style="success")],
                 [cbtn("View Apps List", "apps_list:1", style="primary")]
             ]),
-            disable_web_page_preview=True
+            link_preview_options=types.LinkPreviewOptions(is_disabled=True)
         )
     else:
         await status_msg.edit_text(
