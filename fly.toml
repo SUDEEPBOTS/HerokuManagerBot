@@ -1,0 +1,8 @@
+app = "heroku-manager-bot"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  DB_NAME = "HerokuManagerBot"

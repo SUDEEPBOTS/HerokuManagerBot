@@ -1,0 +1,15 @@
+.git
+.gitignore
+.gitattributes
+.env
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.session
+*.session-journal
+scratch/
+.github/
+.system_generated/
+*.log

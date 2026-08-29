@@ -1,0 +1,11 @@
+name: heroku-manager-bot
+services:
+  - name: worker
+    git:
+      repository: SUDEEPBOTS/HerokuManagerBot
+      branch: main
+    instance_type: nano
+    regions:
+      - fra
+    docker:
+      dockerfile: Dockerfile
