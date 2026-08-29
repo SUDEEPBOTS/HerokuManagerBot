@@ -54,9 +54,6 @@ async def _background_register_and_notify(client: Client, user_id: int, username
     except Exception:
         pass
 
-# ═════════════════════════════════════════════════════════════════════
-# 1. ULTRA-FAST MASTER DASHBOARD
-# ═════════════════════════════════════════════════════════════════════
 async def get_main_dashboard(user_id: int) -> tuple[str, types.InlineKeyboardMarkup]:
     (acc_tuple, active_app, all_accs, is_admin) = await asyncio.gather(
         get_active_account(user_id),
@@ -114,9 +111,6 @@ async def get_main_dashboard(user_id: int) -> tuple[str, types.InlineKeyboardMar
 
     return text, ikb(buttons)
 
-# ═════════════════════════════════════════════════════════════════════
-# 2. 7-PAGE PAGINATED HELP & COMMANDS SYSTEM
-# ═════════════════════════════════════════════════════════════════════
 HELP_PAGES = [
     {
         "title": "App Management Commands",
@@ -188,15 +182,15 @@ HELP_PAGES = [
         )
     },
     {
-        "title": "Webhooks, Sharing & Billing",
-        "icon": "🪝",
+        "title": "2FA Authenticator & Webhooks",
+        "icon": "🔐",
         "content": (
+            "• <code>/2fa &lt;secret&gt;</code> — Live 6-digit TOTP OTP generator\n"
             "• <code>/webhooks &lt;app&gt;</code> — Manage real-time app event webhooks\n"
             "• <code>/addwebhook &lt;app&gt; &lt;url&gt;</code> — Attach notification webhook\n"
             "• <code>/shareaddon &lt;app&gt; &lt;addon_id&gt;</code> — Attach existing database to app\n"
             "• <code>/features &lt;app&gt;</code> — Toggle runtime platform feature flags\n"
-            "• <code>/invoices</code> — View monthly billing charges and paid receipts\n"
-            "• <code>/addcollab &lt;app&gt; &lt;email&gt;</code> — Invite developer to app team"
+            "• <code>/invoices</code> — View monthly billing charges and paid receipts"
         )
     }
 ]
@@ -234,7 +228,7 @@ def build_help_page(page_idx: int) -> tuple[str, types.InlineKeyboardMarkup]:
         cbtn(f"🔑 {font('Accs')}", "help_page:6", style="success" if current_page==6 else "primary", raw_text=True)
     ]
     cat_row3 = [
-        cbtn(f"🪝 {font('Webhooks & Tools')}", "help_page:7", style="success" if current_page==7 else "primary", raw_text=True)
+        cbtn(f"🔐 {font('2FA & Tools')}", "help_page:7", style="success" if current_page==7 else "primary", raw_text=True)
     ]
 
     buttons = [
@@ -248,16 +242,12 @@ def build_help_page(page_idx: int) -> tuple[str, types.InlineKeyboardMarkup]:
     ]
     return text, ikb(buttons)
 
-# ═════════════════════════════════════════════════════════════════════
-# 3. MESSAGE & CALLBACK HANDLERS WITH LIGHTNING SPEED
-# ═════════════════════════════════════════════════════════════════════
 @Client.on_message(filters.command(["start", "dashboard"]) & filters.private)
 async def start_cmd(client: Client, message: types.Message):
     user_id = message.from_user.id
     first_name = message.from_user.first_name or "User"
     username = message.from_user.username or ""
 
-    # Check ban & maintenance in parallel
     banned, maint, is_admin = await asyncio.gather(
         is_banned(user_id),
         is_maintenance_mode(),
@@ -275,7 +265,6 @@ async def start_cmd(client: Client, message: types.Message):
             )
         )
 
-    # Background registration and logging (NON-BLOCKING!)
     asyncio.create_task(_background_register_and_notify(client, user_id, username, first_name))
 
     text, markup = await get_main_dashboard(user_id)

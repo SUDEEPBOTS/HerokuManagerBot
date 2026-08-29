@@ -28,7 +28,7 @@ async def build_settings_menu(user_id: int) -> tuple[str, types.InlineKeyboardMa
     t_acc = font("Active Account:")
     t_tot = font("Total Linked Accounts:")
     t_app = font("Active Selected App:")
-    t_opt = font("Configure accounts, check dyno quotas, view statistics, or access advanced cloud tools below:")
+    t_opt = font("Configure accounts, check dyno quotas, generate 2FA OTPs, or access advanced cloud tools below:")
 
     acc_txt = f"<code>{acc_name}</code> ({email})" if acc_name else f"<i>{font('No Account Connected')}</i>"
     app_txt = f"<code>{active_app}</code>" if active_app else f"<i>{font('None')}</i>"
@@ -53,10 +53,11 @@ async def build_settings_menu(user_id: int) -> tuple[str, types.InlineKeyboardMa
             cbtn("Invoices & Billing", "account_invoices", style="primary")
         ],
         [
-            cbtn("SSH Keys Manager", "account_sshkeys", style="primary"),
-            cbtn("Active API Tokens", "account_tokens", style="primary")
+            cbtn("2FA OTP Generator", "twofa_prompt", style="success"),
+            cbtn("SSH Keys Manager", "account_sshkeys", style="primary")
         ],
         [
+            cbtn("Active API Tokens", "account_tokens", style="primary"),
             cbtn("More Tools Suite", "settings_more_tools", style="success")
         ],
         [
@@ -84,31 +85,34 @@ async def build_more_tools_menu(user_id: int) -> tuple[str, types.InlineKeyboard
 
     buttons = [
         [
-            cbtn("Custom Domains", f"app_domains:{app_target}", style="primary"),
-            cbtn("Release Rollback", f"app_releases_pro:{app_target}", style="primary")
+            cbtn("2FA Generator", "twofa_prompt", style="success"),
+            cbtn("Custom Domains", f"app_domains:{app_target}", style="primary")
         ],
         [
-            cbtn("Feature Flags", f"app_features:{app_target}", style="primary"),
-            cbtn("App Webhooks", f"app_webhooks:{app_target}", style="primary")
+            cbtn("Release Rollback", f"app_releases_pro:{app_target}", style="primary"),
+            cbtn("Feature Flags", f"app_features:{app_target}", style="primary")
         ],
         [
-            cbtn("Collaborators", f"app_collab:{app_target}", style="primary"),
-            cbtn("External Drains", f"app_drains:{app_target}", style="primary")
+            cbtn("App Webhooks", f"app_webhooks:{app_target}", style="primary"),
+            cbtn("Collaborators", f"app_collab:{app_target}", style="primary")
         ],
         [
-            cbtn("Purge Build Cache", f"app_cache:{app_target}", style="danger"),
-            cbtn("Share Add-on (DB)", f"app_sharing:{app_target}", style="primary")
+            cbtn("External Drains", f"app_drains:{app_target}", style="primary"),
+            cbtn("Purge Build Cache", f"app_cache:{app_target}", style="danger")
         ],
         [
-            cbtn("Buildpacks", f"app_buildpacks:{app_target}", style="primary"),
-            cbtn("Database Add-ons", f"app_addons:{app_target}", style="primary")
+            cbtn("Share Add-on (DB)", f"app_sharing:{app_target}", style="primary"),
+            cbtn("Buildpacks", f"app_buildpacks:{app_target}", style="primary")
         ],
         [
-            cbtn("Backup App", f"app_backup:{app_target}", style="primary"),
-            cbtn("Clone App", f"app_clone_prompt:{app_target}", style="primary")
+            cbtn("Database Add-ons", f"app_addons:{app_target}", style="primary"),
+            cbtn("Backup App", f"app_backup:{app_target}", style="primary")
         ],
         [
-            cbtn("Back to Settings", "settings_main", style="default"),
+            cbtn("Clone App", f"app_clone_prompt:{app_target}", style="primary"),
+            cbtn("Back to Settings", "settings_main", style="default")
+        ],
+        [
             cbtn("Main Dashboard", "dashboard_main", style="danger")
         ]
     ]
@@ -128,7 +132,6 @@ async def cb_settings_more(client: Client, cq: types.CallbackQuery):
 
 @Client.on_callback_query(filters.regex(r"^bot_stats_view$"))
 async def cb_bot_stats(client: Client, cq: types.CallbackQuery):
-    user_id = cq.from_user.id
     users_count = 1
     accs_count = 1
     if db is not None:
