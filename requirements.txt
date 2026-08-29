@@ -6,3 +6,4 @@ psutil
 python-dotenv
 pillow>=10.0.0
 pyzbar>=0.1.9
+qrcode>=7.4.2
