@@ -40,10 +40,13 @@ import config
 
 _BROADCAST_STATE = {}
 
+# ═════════════════════════════════════════════════════════════════════
+# 1. ENTERPRISE ADMIN & OWNER CONTROL PANEL
+# ═════════════════════════════════════════════════════════════════════
 async def build_admin_panel(user_id: int) -> tuple[str, types.InlineKeyboardMarkup]:
     if not await is_sudo(user_id):
         text = format_multi_bq(bq(f"<b>{config.P_CROSS} {font('Access Denied: Owner/Sudo Only!')}</b>"))
-        return text, ikb([[cbtn("Back to Dashboard", "dashboard_main", style="danger")]])
+        return text, ikb([[cbtn(f"🔙 {font('Back to Dashboard')}", "dashboard_main", style="danger", raw_text=True)]])
 
     total_users = await get_users_count()
     banned_list = await get_banned_users()
@@ -84,32 +87,32 @@ async def build_admin_panel(user_id: int) -> tuple[str, types.InlineKeyboardMark
         bq(f"🔒 <i>{font('Super-Admin privileges verified. Select an administrative operation below:')}</i>")
     )
 
-    maint_btn_text = "Disable Maintenance" if is_maint else "Enable Maintenance"
+    maint_btn_text = font("Disable Maintenance") if is_maint else font("Enable Maintenance")
     maint_btn_style = "success" if is_maint else "danger"
 
     buttons = [
         [
-            cbtn("📢 Broadcast Message", "admin_broadcast_prompt", style="primary"),
-            cbtn(maint_btn_text, f"admin_maint_toggle:{int(not is_maint)}", style=maint_btn_style)
+            cbtn(f"📢 {font('Broadcast Message')}", "admin_broadcast_prompt", style="primary", raw_text=True),
+            cbtn(f"🚧 {maint_btn_text}", f"admin_maint_toggle:{int(not is_maint)}", style=maint_btn_style, raw_text=True)
         ],
         [
-            cbtn("📜 Event Logger Settings", "admin_logger_menu", style="primary"),
-            cbtn("📢 Must Join (F-Sub)", "admin_fsub_menu", style="primary")
+            cbtn(f"📜 {font('Event Logger Settings')}", "admin_logger_menu", style="primary", raw_text=True),
+            cbtn(f"📢 {font('Must Join (F-Sub)')}", "admin_fsub_menu", style="primary", raw_text=True)
         ],
         [
-            cbtn("🗄️ Master Database Info", "admin_db_inspector", style="success"),
-            cbtn("📊 Global Bot Stats", "admin_stats_view", style="primary")
+            cbtn(f"🗄️ {font('Master Database Info')}", "admin_db_inspector", style="success", raw_text=True),
+            cbtn(f"📊 {font('Global Bot Stats')}", "admin_stats_view", style="primary", raw_text=True)
         ],
         [
-            cbtn("🔨 Ban / Unban User", "admin_ban_menu", style="primary"),
-            cbtn("👑 Sudo Admin List", "admin_sudo_list", style="primary")
+            cbtn(f"🔨 {font('Ban / Unban User')}", "admin_ban_menu", style="primary", raw_text=True),
+            cbtn(f"👑 {font('Sudo Admin List')}", "admin_sudo_list", style="primary", raw_text=True)
         ],
         [
-            cbtn("📜 Bot Console Logs", "admin_bot_logs", style="primary"),
-            cbtn("🔄 Reboot Bot Engine", "admin_reboot_confirm", style="danger")
+            cbtn(f"📜 {font('Bot Console Logs')}", "admin_bot_logs", style="primary", raw_text=True),
+            cbtn(f"🔄 {font('Reboot Bot Engine')}", "admin_reboot_confirm", style="danger", raw_text=True)
         ],
         [
-            cbtn("🔙 Back to Dashboard", "dashboard_main", style="default")
+            cbtn(f"🔙 {font('Back to Dashboard')}", "dashboard_main", style="default", raw_text=True)
         ]
     ]
     return text, ikb(buttons)
@@ -143,7 +146,7 @@ async def cb_admin_maint_toggle(client: Client, cq: types.CallbackQuery):
     await cq.message.edit_text(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 # ═════════════════════════════════════════════════════════════════════
-# 1. EVENT LOGGER SETTINGS & CONFIGURATION
+# 2. EVENT LOGGER SETTINGS & CONFIGURATION
 # ═════════════════════════════════════════════════════════════════════
 async def build_logger_menu(user_id: int) -> tuple[str, types.InlineKeyboardMarkup]:
     cfg = await get_logger_config()
@@ -180,18 +183,18 @@ async def build_logger_menu(user_id: int) -> tuple[str, types.InlineKeyboardMark
 
     buttons = [
         [
-            cbtn(f"Start Alerts: {b_start}", f"log_tog:start:{int(not cfg.get('log_start', True))}", style="primary", raw_text=True),
-            cbtn(f"Key Alerts: {b_accs}", f"log_tog:accs:{int(not cfg.get('log_accounts', True))}", style="primary", raw_text=True)
+            cbtn(f"👤 {font('Start Alerts:')} {b_start}", f"log_tog:start:{int(not cfg.get('log_start', True))}", style="primary", raw_text=True),
+            cbtn(f"🔑 {font('Key Alerts:')} {b_accs}", f"log_tog:accs:{int(not cfg.get('log_accounts', True))}", style="primary", raw_text=True)
         ],
         [
-            cbtn(f"Deploy Alerts: {b_deploys}", f"log_tog:dep:{int(not cfg.get('log_deploys', True))}", style="primary", raw_text=True),
-            cbtn(f"Action Alerts: {b_actions}", f"log_tog:act:{int(not cfg.get('log_actions', True))}", style="primary", raw_text=True)
+            cbtn(f"🚀 {font('Deploy Alerts:')} {b_deploys}", f"log_tog:dep:{int(not cfg.get('log_deploys', True))}", style="primary", raw_text=True),
+            cbtn(f"⚡ {font('Action Alerts:')} {b_actions}", f"log_tog:act:{int(not cfg.get('log_actions', True))}", style="primary", raw_text=True)
         ],
         [
-            cbtn("🧪 Send Test Alert", "log_test_send", style="success"),
-            cbtn("🗑️ Clear Log Channel", "log_reset_channel", style="danger")
+            cbtn(f"🧪 {font('Send Test Alert')}", "log_test_send", style="success", raw_text=True),
+            cbtn(f"🗑️ {font('Clear Log Channel')}", "log_reset_channel", style="danger", raw_text=True)
         ],
-        [cbtn("🔙 Back to Admin Panel", "admin_panel_main", style="default")]
+        [cbtn(f"🔙 {font('Back to Admin Panel')}", "admin_panel_main", style="default", raw_text=True)]
     ]
     return text, ikb(buttons)
 
@@ -282,7 +285,7 @@ async def setlog_cmd(client: Client, message: types.Message):
             bq(f"<b>{config.P_CHECK} {font('Logger Channel Set Successfully!')}</b>"),
             bq(f"📢 <b>Destination ID:</b> <code>{dest_id}</code>")
         ),
-        reply_markup=ikb([[cbtn("Open Logger Settings", "admin_logger_menu", style="primary")]])
+        reply_markup=ikb([[cbtn(f"📜 {font('Open Logger Settings')}", "admin_logger_menu", style="primary", raw_text=True)]])
     )
 
 @Client.on_message(filters.command(["dellog", "rmlog"]) & filters.private)
@@ -315,7 +318,7 @@ async def testlog_cmd(client: Client, message: types.Message):
         await message.reply(f"❌ Error sending test alert: <code>{html.escape(str(e))}</code>")
 
 # ═════════════════════════════════════════════════════════════════════
-# 2. MASTER DATABASE & MEMBERS INSPECTOR
+# 3. MASTER DATABASE & MEMBERS INSPECTOR
 # ═════════════════════════════════════════════════════════════════════
 async def build_db_inspector_card(user_id: int) -> tuple[str, types.InlineKeyboardMarkup]:
     total_users = await get_users_count()
@@ -323,7 +326,6 @@ async def build_db_inspector_card(user_id: int) -> tuple[str, types.InlineKeyboa
     apps_count = await db.active_apps.count_documents({}) if db is not None else 0
     banned_count = len(await get_banned_users())
 
-    # Get sample accounts count
     distinct_users_with_keys = len(await db.accounts.distinct("user_id")) if db is not None else 0
 
     t_title = font("Master Database & Storage Inspector")
@@ -347,10 +349,10 @@ async def build_db_inspector_card(user_id: int) -> tuple[str, types.InlineKeyboa
 
     buttons = [
         [
-            cbtn("📥 Export Members & Keys (.TXT)", "export_db_txt", style="success"),
-            cbtn("📥 Export Full JSON", "export_db_json", style="primary")
+            cbtn(f"📥 {font('Export Members & Keys (.TXT)')}", "export_db_txt", style="success", raw_text=True),
+            cbtn(f"📥 {font('Export Full JSON')}", "export_db_json", style="primary", raw_text=True)
         ],
-        [cbtn("🔙 Back to Admin Panel", "admin_panel_main", style="danger")]
+        [cbtn(f"🔙 {font('Back to Admin Panel')}", "admin_panel_main", style="danger", raw_text=True)]
     ]
     return text, ikb(buttons)
 
@@ -377,7 +379,6 @@ async def cb_export_db(client: Client, cq: types.CallbackQuery):
     users = await users_cursor.to_list(length=100000)
     accounts = await accounts_cursor.to_list(length=100000)
 
-    # Group accounts by user_id
     acc_map = {}
     for a in accounts:
         uid = a.get("user_id")
@@ -458,7 +459,7 @@ async def allinfo_cmd(client: Client, message: types.Message):
     await message.reply(text, reply_markup=markup, link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 # ═════════════════════════════════════════════════════════════════════
-# 3. MUST JOIN (F-SUB) ADMIN SUITE
+# 4. MUST JOIN (F-SUB) ADMIN SUITE
 # ═════════════════════════════════════════════════════════════════════
 async def build_fsub_menu(user_id: int) -> tuple[str, types.InlineKeyboardMarkup]:
     fsub_cfg = await get_fsub_config()
@@ -489,15 +490,15 @@ async def build_fsub_menu(user_id: int) -> tuple[str, types.InlineKeyboardMarkup
         )
     )
 
-    toggle_txt = "Disable Must Join" if is_enabled else "Enable Must Join"
+    toggle_txt = font("Disable Must Join") if is_enabled else font("Enable Must Join")
     toggle_style = "danger" if is_enabled else "success"
 
     buttons = [
         [
-            cbtn(toggle_txt, f"admin_fsub_toggle:{int(not is_enabled)}", style=toggle_style),
-            cbtn("🗑️ Clear / Reset", "admin_fsub_reset", style="danger")
+            cbtn(f"📢 {toggle_txt}", f"admin_fsub_toggle:{int(not is_enabled)}", style=toggle_style, raw_text=True),
+            cbtn(f"🗑️ {font('Clear / Reset')}", "admin_fsub_reset", style="danger", raw_text=True)
         ],
-        [cbtn("🔙 Back to Admin Panel", "admin_panel_main", style="primary")]
+        [cbtn(f"🔙 {font('Back to Admin Panel')}", "admin_panel_main", style="primary", raw_text=True)]
     ]
     return text, ikb(buttons)
 
@@ -559,7 +560,7 @@ async def setfsub_cmd(client: Client, message: types.Message):
                 f"⚡ <b>{font('Status:')}</b> 🟢 <b>ENABLED</b>"
             )
         ),
-        reply_markup=ikb([[cbtn("Open F-Sub Settings", "admin_fsub_menu", style="primary")]])
+        reply_markup=ikb([[cbtn(f"📢 {font('Open F-Sub Settings')}", "admin_fsub_menu", style="primary", raw_text=True)]])
     )
 
 @Client.on_message(filters.command(["delfsub", "rmfsub"]) & filters.private)
@@ -571,7 +572,7 @@ async def delfsub_cmd(client: Client, message: types.Message):
     await message.reply(format_multi_bq(bq(f"<b>{config.P_CHECK} {font('Must Join Disabled and Cleared!')}</b>")))
 
 # ═════════════════════════════════════════════════════════════════════
-# 4. GLOBAL STATS, BROADCAST & BANS
+# 5. GLOBAL STATS, BROADCAST & BANS
 # ═════════════════════════════════════════════════════════════════════
 @Client.on_callback_query(filters.regex(r"^admin_stats_view$"))
 async def cb_admin_stats(client: Client, cq: types.CallbackQuery):
@@ -608,7 +609,7 @@ async def cb_admin_stats(client: Client, cq: types.CallbackQuery):
             f"💎 <b>{font('Engine:')}</b> <code>Kurigram v2.2.25 (Layer 228)</code>"
         )
     )
-    buttons = [[cbtn("🔙 Back to Admin Panel", "admin_panel_main", style="primary")]]
+    buttons = [[cbtn(f"🔙 {font('Back to Admin Panel')}", "admin_panel_main", style="primary", raw_text=True)]]
     await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^admin_sudo_list$"))
@@ -628,7 +629,7 @@ async def cb_admin_sudo_list(client: Client, cq: types.CallbackQuery):
         bq("\n".join(lines)),
         bq(f"💡 <i>{font('To promote or demote, use /sudo <user_id> or /rmsudo <user_id>')}</i>")
     )
-    buttons = [[cbtn("🔙 Back to Admin Panel", "admin_panel_main", style="primary")]]
+    buttons = [[cbtn(f"🔙 {font('Back to Admin Panel')}", "admin_panel_main", style="primary", raw_text=True)]]
     await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_callback_query(filters.regex(r"^admin_broadcast_prompt$"))
@@ -648,7 +649,7 @@ async def cb_broadcast_prompt(client: Client, cq: types.CallbackQuery):
             f"<i>{font('Or send your broadcast text message directly as a reply to this prompt!')}</i>"
         )
     )
-    buttons = [[cbtn("Cancel", "admin_panel_main", style="danger")]]
+    buttons = [[cbtn(f"❌ {font('Cancel')}", "admin_panel_main", style="danger", raw_text=True)]]
     await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_message(filters.command(["broadcast", "gcast"]) & filters.private)
@@ -731,7 +732,7 @@ async def broadcast_cmd(client: Client, message: types.Message):
                 f"⏱️ <b>{font('Time Taken:')}</b> <code>{duration}s</code>"
             )
         ),
-        reply_markup=ikb([[cbtn("Back to Admin Panel", "admin_panel_main", style="primary")]])
+        reply_markup=ikb([[cbtn(f"🔙 {font('Back to Admin Panel')}", "admin_panel_main", style="primary", raw_text=True)]])
     )
 
 @Client.on_callback_query(filters.regex(r"^admin_ban_menu$"))
@@ -759,7 +760,7 @@ async def cb_ban_menu(client: Client, cq: types.CallbackQuery):
             f"<b>{font('Currently Banned:')}</b>\n" + "\n".join(lines)
         )
     )
-    buttons = [[cbtn("🔙 Back to Admin Panel", "admin_panel_main", style="primary")]]
+    buttons = [[cbtn(f"🔙 {font('Back to Admin Panel')}", "admin_panel_main", style="primary", raw_text=True)]]
     await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
 @Client.on_message(filters.command("ban") & filters.private)
@@ -822,8 +823,8 @@ async def cb_bot_logs(client: Client, cq: types.CallbackQuery):
             bq(f"🔒 <i>{font('Logs dumped securely via YukiAPI.')}</i>")
         )
         buttons = [
-            [cbtn("Open Web Logs", url=d_res["url"], raw_text=True)],
-            [cbtn("🔙 Back to Admin Panel", "admin_panel_main", style="primary")]
+            [cbtn(f"🌐 {font('Open Web Logs')}", url=d_res["url"], raw_text=True)],
+            [cbtn(f"🔙 {font('Back to Admin Panel')}", "admin_panel_main", style="primary", raw_text=True)]
         ]
         await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
     else:
@@ -839,8 +840,8 @@ async def cb_reboot_confirm(client: Client, cq: types.CallbackQuery):
         bq(f"⚠️ {font('Are you sure you want to gracefully reboot the bot engine?')}\n\n<i>{font('The bot will restart in 3 seconds.')}</i>")
     )
     buttons = [
-        [cbtn("🔥 Yes, Reboot Bot", "admin_reboot_execute", style="danger")],
-        [cbtn("Cancel", "admin_panel_main", style="success")]
+        [cbtn(f"🔥 {font('Yes, Reboot Bot')}", "admin_reboot_execute", style="danger", raw_text=True)],
+        [cbtn(f"❌ {font('Cancel')}", "admin_panel_main", style="success", raw_text=True)]
     ]
     await cq.message.edit_text(text, reply_markup=ikb(buttons), link_preview_options=types.LinkPreviewOptions(is_disabled=True))
 
