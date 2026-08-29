@@ -27,7 +27,7 @@ class HerokuAPI:
     BASE_URL = "https://api.heroku.com"
 
     def __init__(self, api_key: str):
-        self.api_key = api_key.strip() if api_key else ""
+        self.api_key = api_key.strip().strip('"\'`').strip() if api_key else ""
         self.headers = {
             "Accept": "application/vnd.heroku+json; version=3",
             "Authorization": f"Bearer {self.api_key}",

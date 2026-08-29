@@ -13,6 +13,7 @@
 # ═════════════════════════════════════════════════════════════════════
 
 import html
+import re
 from pyrogram import Client, filters, types
 from mongo.accounts import (
     get_all_accounts,
@@ -28,6 +29,13 @@ from utils.logger import log_event
 import config
 
 _USER_ADDACC_STATE = {}
+
+def clean_api_key_str(raw: str) -> str:
+    """Strips quotes, backticks, spaces and trailing colons from key"""
+    if not raw:
+        return ""
+    clean = raw.strip().strip('"\'`').strip()
+    return clean
 
 async def build_accounts_menu(user_id: int) -> tuple[str, types.InlineKeyboardMarkup]:
     accounts = await get_all_accounts(user_id)
@@ -248,11 +256,13 @@ async def cb_account_add_wizard(client: Client, cq: types.CallbackQuery):
         bq(f"<b>🔑 {font('Add Heroku API Key')}</b>"),
         bq(
             f"👉 <b>{font('Step 1:')}</b> Get your API key from:\n"
-            f"<a href='https://dashboard.heroku.com/account'>https://dashboard.heroku.com/account</a>\n\n"
+            f"<a href='https://dashboard.heroku.com/account'>https://dashboard.heroku.com/account</a>\n"
+            f"<i>(Scroll to <b>API Key</b> ➡️ Click <b>Reveal</b> or <b>Regenerate API Key</b>)</i>\n\n"
             f"👉 <b>{font('Step 2:')}</b> Send your API Key in this format:\n"
             f"<code>&lt;Account_Name&gt; &lt;API_KEY&gt;</code>\n\n"
             f"<i>Example:</i>\n"
-            f"<code>MainAccount HRKU-403487f3-xxxx-xxxx-xxxx-xxxx</code>"
+            f"<code>MainAccount HRKU-403487f3-xxxx-xxxx-xxxx-xxxx</code>\n\n"
+            f"<i>(Or simply send the API Key alone directly)</i>"
         ),
         bq(f"🔒 <i>{font('Your key is encrypted in memory and stored securely in MongoDB Atlas.')}</i>")
     )
@@ -264,24 +274,32 @@ async def cb_account_add_wizard(client: Client, cq: types.CallbackQuery):
 @Client.on_message(filters.command("addacc") & filters.private)
 async def addacc_cmd(client: Client, message: types.Message):
     user_id = message.from_user.id
-    if len(message.command) < 3:
+    if len(message.command) < 2:
         return await message.reply(
             format_multi_bq(
                 bq(f"<b>{config.P_WARN} {font('Invalid Syntax!')}</b>"),
-                bq("<i>Usage:</i> <code>/addacc &lt;AccountName&gt; &lt;API_KEY&gt;</code>\n<i>Example:</i> <code>/addacc MyAccount HRKU-xxxx...</code>")
+                bq("<i>Usage:</i> <code>/addacc &lt;AccountName&gt; &lt;API_KEY&gt;</code>\n<i>Example:</i> <code>/addacc MyAccount HRKU-xxxx...</code>\n<i>Or simply:</i> <code>/addacc HRKU-xxxx...</code>")
             )
         )
 
-    acc_name = message.command[1].strip()
-    api_key = message.command[2].strip()
+    if len(message.command) == 2:
+        acc_name = "Primary"
+        api_key = clean_api_key_str(message.command[1])
+    else:
+        acc_name = message.command[1].strip()
+        api_key = clean_api_key_str(message.command[2])
+
     await process_and_add_key(client, message, user_id, acc_name, api_key)
 
-@Client.on_message(filters.text & filters.private & ~filters.command(["start", "help", "apps", "app", "logs", "vars", "setvar", "delvar", "restart", "scale", "quota", "accounts", "deploy", "buildpacks", "addons", "ping", "sudo", "2fa", "totp", "otp"]))
+@Client.on_message(filters.text & filters.private & ~filters.command(["start", "help", "apps", "app", "logs", "vars", "setvar", "delvar", "restart", "scale", "quota", "accounts", "deploy", "buildpacks", "addons", "ping", "sudo", "2fa", "totp", "otp", "stats", "cmds", "guide"]))
 async def addacc_wizard_text_handler(client: Client, message: types.Message):
     user_id = message.from_user.id
-    raw_text = message.text.strip()
+    raw_text = clean_api_key_str(message.text)
 
-    if _USER_ADDACC_STATE.get(user_id) or raw_text.startswith("HRKU-") or (len(raw_text) == 36 and "-" in raw_text):
+    is_waiting_acc = _USER_ADDACC_STATE.get(user_id)
+    looks_like_key = raw_text.startswith("HRKU-") or (len(raw_text) == 36 and raw_text.count("-") == 4)
+
+    if is_waiting_acc or looks_like_key:
         _USER_ADDACC_STATE.pop(user_id, None)
         parts = raw_text.split()
         if len(parts) == 1:
@@ -291,6 +309,7 @@ async def addacc_wizard_text_handler(client: Client, message: types.Message):
             acc_name = parts[0]
             api_key = parts[1]
 
+        api_key = clean_api_key_str(api_key)
         return await process_and_add_key(client, message, user_id, acc_name, api_key)
 
     message.continue_propagation()
@@ -299,16 +318,31 @@ async def process_and_add_key(client: Client, message: types.Message, user_id: i
     first_name = message.from_user.first_name or "User"
     username = message.from_user.username or ""
 
-    status_msg = await message.reply(format_multi_bq(bq(f"⚡ <i>{font('Verifying API Key with Heroku API...')}</i>")))
+    status_msg = await message.reply(format_multi_bq(bq(f"⚡ <i>{font('Verifying API Key with Heroku API v3...')}</i>")))
     client_api = HerokuAPI(api_key)
     ok, acc_data = await client_api.get_account()
 
     if not ok:
+        err_str = str(acc_data)
+        tip = ""
+        if "Invalid credentials" in err_str or "unauthorized" in err_str:
+            tip = (
+                f"\n\n👉 <b>{font('How to fix:')}</b>\n"
+                f"1. Open <a href='https://dashboard.heroku.com/account'>https://dashboard.heroku.com/account</a>\n"
+                f"2. Scroll down to <b>API Key</b> section\n"
+                f"3. Click <b>Regenerate API Key...</b> (or <b>Reveal</b>)\n"
+                f"4. Copy the newly generated key and send it again!"
+            )
+
         return await status_msg.edit_text(
             format_multi_bq(
                 bq(f"<b>{config.P_CROSS} {font('Invalid Heroku API Key!')}</b>"),
-                bq(f"⚠️ <b>Error:</b> <code>{html.escape(str(acc_data))}</code>")
-            )
+                bq(f"⚠️ <b>Heroku Error:</b> <code>{html.escape(err_str)}</code>{tip}")
+            ),
+            reply_markup=ikb([
+                [cbtn("🔑 Open Heroku Settings", url="https://dashboard.heroku.com/account", raw_text=True)],
+                [cbtn("🔄 Try Again", "account_add_wizard", style="primary")]
+            ])
         )
 
     email = acc_data.get("email", "")
