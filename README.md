@@ -17,13 +17,21 @@
 
 ---
 
-## 🚀 1-Click Cloud Deployment
+## 🚀 1-Click Cloud Deployments
 
 Deploy your own instance in less than 60 seconds using any of the cloud platform buttons below:
 
 <p align="center">
   <a href="https://heroku.com/deploy?template=https://github.com/SUDEEPBOTS/HerokuManagerBot">
     <img src="https://www.herokucdn.com/deploy/button.svg" alt="Deploy to Heroku">
+  </a>
+  &nbsp;&nbsp;
+  <a href="https://render.com/deploy?repo=https://github.com/SUDEEPBOTS/HerokuManagerBot">
+    <img src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render">
+  </a>
+  &nbsp;&nbsp;
+  <a href="https://railway.app/template?referralCode=sudeepbots">
+    <img src="https://railway.app/button.svg" alt="Deploy on Railway">
   </a>
   &nbsp;&nbsp;
   <a href="https://app.koyeb.com/deploy?type=git&repository=SUDEEPBOTS/HerokuManagerBot&branch=main&name=herokumanagerbot">

@@ -1,0 +1,27 @@
+services:
+  - type: worker
+    name: heroku-manager-bot
+    env: python
+    region: oregon
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python3 __main__.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.3
+      - key: API_ID
+        sync: false
+      - key: API_HASH
+        sync: false
+      - key: BOT_TOKEN
+        sync: false
+      - key: OWNER_ID
+        sync: false
+      - key: MONGO_URI
+        sync: false
+      - key: DB_NAME
+        value: HerokuManagerBot
+      - key: YUKISDB_API_KEY
+        value: ydb_live_6z0uOVLsf6coDAP3KUvDQve1x2RTQe-qQUKgBN5bc_w
+      - key: START_PIC
+        value: https://yukiapi.site/file/0z3Q9oA9
