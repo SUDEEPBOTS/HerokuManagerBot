@@ -606,7 +606,7 @@ async def cb_admin_stats(client: Client, cq: types.CallbackQuery):
             f"🖥️ <b>{font('Server Uptime:')}</b> <code>{uptime_str}</code>\n"
             f"🧠 <b>{font('RAM Usage:')}</b> <code>{mem.used // (1024*1024)}MB / {mem.total // (1024*1024)}MB ({mem.percent}%)</code>\n"
             f"💾 <b>{font('Disk Storage:')}</b> <code>{disk.used // (1024*1024*1024)}GB / {disk.total // (1024*1024*1024)}GB ({disk.percent}%)</code>\n"
-            f"💎 <b>{font('Engine:')}</b> <code>Kurigram v2.2.25 (Layer 228)</code>"
+            f"🐹 <b>{font('Engine:')}</b> <code>Golang v1.23.6 Native MTProto Engine</code>"
         )
     )
     buttons = [[cbtn(f"🔙 {font('Back to Admin Panel')}", "admin_panel_main", style="primary", raw_text=True)]]
