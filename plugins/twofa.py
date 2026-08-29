@@ -19,7 +19,7 @@ import struct
 import base64
 import html
 import asyncio
-from pyrogram import Client, filters, types
+from pyrogram import Client, filters, types, errors
 from utils.keyboards import cbtn, ikb
 from utils.fonts import font, bq, format_multi_bq
 import config
@@ -56,21 +56,17 @@ def build_2fa_card(secret: str) -> tuple[str, types.InlineKeyboardMarkup, str]:
 
     t_title = font("2FA Authenticator (Live Auto-Sync)")
     t_otp = font("Live 2FA Code:")
-    t_valid = font("Auto-Refresh In:")
+    t_valid = font("Expires In:")
     t_sec = font("Secret Key:")
-    t_guide = font("Code and copy button auto-update in real-time. Tap the copy button to paste into your app!")
+    t_guide = font("Code and copy button auto-update when the 30-second cycle completes. Tap the button below to copy code!")
 
     spaced_otp = f"{otp[:3]} {otp[3:]}"
-
-    # Visual progress bar for 30s interval
-    progress_filled = max(1, min(10, int((rem_seconds / 30) * 10)))
-    bar = "🟩" * progress_filled + "⬜" * (10 - progress_filled)
 
     text = format_multi_bq(
         bq(f"<b>🔐 {t_title}</b>"),
         bq(
             f"🔑 <b>{t_otp}</b> <code>{spaced_otp}</code>\n"
-            f"⏳ <b>{t_valid}</b> <code>{rem_seconds}s</code> [{bar}]\n"
+            f"⏳ <b>{t_valid}</b> <code>{rem_seconds}s Remaining (Auto-Rotates)</code>\n"
             f"🛡️ <b>{t_sec}</b> <code>{html.escape(secret)}</code>"
         ),
         bq(f"💡 <i>{t_guide}</i>")
@@ -81,7 +77,7 @@ def build_2fa_card(secret: str) -> tuple[str, types.InlineKeyboardMarkup, str]:
     buttons = [
         [
             cbtn(f"📋 Copy {otp}", copy_text=otp, style="success", raw_text=True),
-            cbtn("🔄 Refresh Now", f"twofa_ref:{clean_sec}", style="primary")
+            cbtn("🔄 Sync Code", f"twofa_ref:{clean_sec}", style="primary")
         ],
         [
             cbtn("🔙 Generate Another", "twofa_prompt", style="default"),
@@ -92,13 +88,16 @@ def build_2fa_card(secret: str) -> tuple[str, types.InlineKeyboardMarkup, str]:
 
 async def _auto_refresh_2fa_loop(client: Client, chat_id: int, message_id: int, secret: str):
     task_key = f"{chat_id}:{message_id}"
-    last_otp = None
-
     try:
-        for _ in range(36):  # Live auto-updates for 3 full minutes (180s)
-            await asyncio.sleep(5)
+        # Sleep until the exact 0th second when current 30s OTP expires!
+        # This makes only 1 single edit every 30 seconds — 100% FloodWait safe!
+        for _ in range(6):  # Runs for 3 full minutes (6 cycles of 30s)
+            now = int(time.time())
+            sleep_duration = 30 - (now % 30)
             
-            # Check if cancelled or superseded
+            # Wait for exact cycle end
+            await asyncio.sleep(sleep_duration + 0.2)
+
             if _ACTIVE_2FA_TASKS.get(task_key) != asyncio.current_task():
                 break
 
@@ -114,11 +113,11 @@ async def _auto_refresh_2fa_loop(client: Client, chat_id: int, message_id: int, 
                     reply_markup=markup,
                     link_preview_options=types.LinkPreviewOptions(is_disabled=True)
                 )
-                last_otp = current_otp
-            except Exception as e:
-                err = str(e).lower()
-                if "message_not_modified" in err:
-                    continue
+            except errors.FloodWait as f_err:
+                await asyncio.sleep(f_err.value)
+            except errors.MessageNotModified:
+                pass
+            except Exception:
                 break
     except Exception:
         pass
@@ -158,7 +157,7 @@ async def cb_twofa_prompt(client: Client, cq: types.CallbackQuery):
             f"<code>/2fa &lt;your_2fa_secret_key&gt;</code>\n\n"
             f"<i>Example:</i> <code>/2fa JBSWY3DPEHPK3PXP</code>"
         ),
-        bq(f"🔒 <i>{font('Generated instantly on-the-fly according to RFC 6238 TOTP standards with automatic live countdown sync.')}</i>")
+        bq(f"🔒 <i>{font('Generated instantly on-the-fly according to RFC 6238 TOTP standards with automatic 30s auto-rotation.')}</i>")
     )
     buttons = [
         [cbtn("🔙 Back to Settings", "settings_main", style="primary")],
